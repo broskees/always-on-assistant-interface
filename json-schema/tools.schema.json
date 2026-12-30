@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aai.invalid/spec/v1/tools.schema.json",
+  "title": "AAI host tools",
+  "description": "Tools the host lends to an assistant for one turn.",
+  "$defs": {
+    "ToolScope": {
+      "description": "Whose authority a tool call uses. AAI derives it from the turn's claim; the assistant cannot choose it.",
+      "type": "object",
+      "properties": {
+        "connectionId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "threadId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "turnId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "routeId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        }
+      },
+      "required": [
+        "connectionId",
+        "threadId",
+        "turnId"
+      ]
+    },
+    "HostTool": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": {
+          "type": "string"
+        },
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "JSON Schema for the arguments."
+        },
+        "requiresApproval": {
+          "description": "When true, AAI v0.1 refuses the call with `approval_required`: approvals are not part of this version.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "inputSchema"
+      ]
+    },
+    "HostToolResult": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "data": {
+          "description": "Structured result, when the tool has one."
+        },
+        "isError": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  }
+}

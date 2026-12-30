@@ -1,0 +1,64 @@
+{
+  "name": "aai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Provider-neutral interface for always-on assistants: messaging, turns, input requests and host tools.",
+  "type": "module",
+  "sideEffects": false,
+  "license": "MIT",
+  "packageManager": "pnpm@12.16.1",
+  "files": [
+    "dist",
+    "json-schema"
+  ],
+  "engines": {
+    "node": ">=22.16"
+  },
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./inbox": {
+      "development": "./src/inbox/index.ts",
+      "types": "./dist/inbox/index.d.ts",
+      "default": "./dist/inbox/index.js"
+    },
+    "./adapters/openclaw": {
+      "development": "./src/adapters/openclaw/index.ts",
+      "types": "./dist/adapters/openclaw/index.d.ts",
+      "default": "./dist/adapters/openclaw/index.js"
+    },
+    "./node": {
+      "development": "./src/node/index.ts",
+      "types": "./dist/node/index.d.ts",
+      "default": "./dist/node/index.js"
+    },
+    "./conformance": {
+      "development": "./src/conformance/index.ts",
+      "types": "./dist/conformance/index.d.ts",
+      "default": "./dist/conformance/index.js"
+    },
+    "./json-schema/*": "./json-schema/*"
+  },
+  "scripts": {
+    "codegen": "node scripts/codegen.ts",
+    "codegen:check": "node scripts/codegen.ts --check",
+    "build": "node scripts/build.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "check:rules": "node scripts/check-rules.ts",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "test:openclaw": "node --test test/live/openclaw.live.ts",
+    "gate": "node --run codegen:check && node --run build && node --run typecheck && node --run check:rules && node --run test && node examples/inbox.ts"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@types/node": "22.20.5",
+    "@types/ws": "8.18.2",
+    "ajv": "8.20.0",
+    "typescript": "6.0.3",
+    "ws": "8.23.4"
+  }
+}

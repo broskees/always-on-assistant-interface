@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aai.invalid/spec/v1/common.schema.json",
+  "title": "AAI common types",
+  "description": "Shared scalar types.",
+  "$defs": {
+    "Id": {
+      "description": "An opaque identifier chosen by the party that creates the object.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "Timestamp": {
+      "description": "An ISO 8601 UTC timestamp.",
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 40
+    },
+    "Cursor": {
+      "description": "An opaque position in a connection's event log. Pass it back to `events(after)` to continue after it.",
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

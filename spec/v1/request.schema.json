@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aai.invalid/spec/v1/request.schema.json",
+  "title": "AAI input requests",
+  "description": "Questions an assistant asks a person while it works.",
+  "$defs": {
+    "InputOption": {
+      "type": "object",
+      "properties": {
+        "optionId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "optionId",
+        "label"
+      ]
+    },
+    "InputRequest": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "turnId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "threadId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1
+        },
+        "options": {
+          "description": "Suggested answers. When absent, the answer is free text.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InputOption"
+          }
+        }
+      },
+      "required": [
+        "requestId",
+        "turnId",
+        "threadId",
+        "question"
+      ]
+    },
+    "InputAnswer": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "optionId": {
+              "$ref": "common.schema.json#/$defs/Id"
+            }
+          },
+          "required": [
+            "optionId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "text"
+          ]
+        }
+      ]
+    },
+    "InputResponse": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "responseKey": {
+          "description": "Stable across retries of this response.",
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "answer": {
+          "$ref": "#/$defs/InputAnswer"
+        }
+      },
+      "required": [
+        "requestId",
+        "responseKey",
+        "answer"
+      ]
+    },
+    "ResponseReceipt": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "duplicate": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "requestId",
+        "duplicate"
+      ]
+    }
+  }
+}

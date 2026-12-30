@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aai.invalid/spec/v1/errors.schema.json",
+  "title": "AAI errors",
+  "description": "Errors a call can throw. Branch on `code`; `message` is for people and can change.",
+  "$defs": {
+    "ErrorCode": {
+      "enum": [
+        "validation",
+        "connection_closed",
+        "unreachable",
+        "message_conflict",
+        "turn_not_found",
+        "turn_finished",
+        "thread_binding_required",
+        "separate_threads_unsupported",
+        "follow_up_unsupported",
+        "input_unsupported",
+        "request_not_found",
+        "request_resolved",
+        "claim_invalid",
+        "claim_expired",
+        "tools_unsupported",
+        "tool_not_available",
+        "approval_required",
+        "call_key_conflict",
+        "outcome_unknown",
+        "tool_failed",
+        "provider_error",
+        "internal"
+      ]
+    },
+    "ErrorIssue": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          }
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "message"
+      ]
+    },
+    "ErrorData": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "message": {
+          "type": "string"
+        },
+        "retryable": {
+          "description": "True when the same call, unchanged, can succeed later.",
+          "type": "boolean"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ErrorIssue"
+          }
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ]
+    }
+  }
+}
