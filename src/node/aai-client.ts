@@ -20,7 +20,7 @@ import { serveConnection } from "../link/client.ts";
 import type { AssistantConnection } from "../runtime.ts";
 import { SqliteStore } from "./sqlite-store.ts";
 
-export interface ClientConfig {
+interface ClientConfig {
   adapter: "openclaw";
   connectionId: string;
   /** A SQLite file for this connection alone. It holds messages and the device key, so only its owner may read it. */
@@ -31,7 +31,7 @@ export interface ClientConfig {
 }
 
 /** Runs until stdin ends or the process is told to stop. */
-export async function runClient(): Promise<void> {
+async function run(): Promise<void> {
   const lines = readline.createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY })[Symbol.asyncIterator]();
   const first = await lines.next();
   const config = parseConfig(first.done === true ? "" : first.value);
@@ -87,9 +87,7 @@ function parseConfig(line: string): ClientConfig {
   return value as ClientConfig;
 }
 
-if (import.meta.main) {
-  runClient().catch((error: unknown) => {
-    process.stderr.write(`aai-client: ${error instanceof Error ? error.message : "failed"}\n`);
-    process.exit(1);
-  });
-}
+run().catch((error: unknown) => {
+  process.stderr.write(`aai-client: ${error instanceof Error ? error.message : "failed"}\n`);
+  process.exit(1);
+});

@@ -9,7 +9,7 @@ AAI covers identity, messages, turns, questions, stopping, and lending the app's
 tools to an assistant. It does not schedule, trigger or orchestrate work; the
 host app does that and sends an ordinary message.
 
-> `aai` is a working name. The package is private and not published.
+> `aai` is a working name. Nothing is published to npm or PyPI.
 
 ## Two ways to deliver a message
 
@@ -97,7 +97,7 @@ const response = await handle(request, { routeId });
 | Inbox and MCP endpoint | Tested with the official MCP client. No hosted assistant (ChatGPT Dots, Grok Bot, Claude Duet, Meta Muse) has been connected yet. |
 | Wake-up | MCP Events (`aai/wake/mcp-events`) is tested with a simulated receiver, not yet with a real ChatGPT Dot. See [examples/dots](examples/dots/README.md). |
 | Link (`aai/client`, `aai/server`) | Every conformance scenario passes over a link that keeps dropping, with the inbox and with a real OpenClaw Gateway. Not yet used in an app. |
-| `aai-client` and the Python half | Tested together over a failing relay, and the standalone macOS build against a real OpenClaw Gateway. Builds for other systems have not been run. Nothing is released. |
+| `aai-client` and the Python half | Tested together over a failing relay, and the standalone macOS build against a real OpenClaw Gateway. CI runs the standalone build on every system it is made for. |
 | OpenClaw | Tested against a real Gateway, version 2026.12.24, with a stub model. See [docs/openclaw.md](docs/openclaw.md). |
 | Hermes, proactive messages, approvals, attachments | Not started. |
 
@@ -112,3 +112,7 @@ OPENCLAW_ENTRY=/path/to/node_modules/openclaw/openclaw.mjs node --run test:openc
 The JSON Schemas in `spec/v1` are the source of truth. Edit them, then run
 `node --run codegen`. A new adapter must pass every scenario in
 `aai/conformance`.
+
+To release, set the version in `package.json` and `clients/python/pyproject.toml`,
+then push an annotated tag `v<version>`. The workflow attaches `aai-client` for
+each system, the Python package and `SHA256SUMS` to a GitHub release.
