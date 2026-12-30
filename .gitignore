@@ -7,3 +7,4 @@ __pycache__/
 .venv/
 build/
 .pytest_cache/
+.aai-dots/
