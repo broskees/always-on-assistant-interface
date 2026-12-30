@@ -23,6 +23,38 @@ host app does that and sends an ordinary message.
 The host code is the same for both: `send`, `respond`, `events`, `cancel`,
 `describe`, `disconnect`. `describe()` says what the connection can really do.
 
+## When the app cannot reach the assistant
+
+An OpenClaw on a laptop or a home server is often out of the app's reach. Then
+run the adapter beside the assistant and join the two with a link:
+
+```ts
+// Beside the assistant, with its store on that machine.
+import { serveConnection } from "aai/client";
+const client = serveConnection(await openOpenClaw({ /* … */ }));
+const link = client.attach((frame) => socket.send(frame));
+
+// In the app. `remote` is an ordinary AssistantConnection.
+import { createRemoteConnection } from "aai/server";
+const remote = createRemoteConnection();
+const link = remote.attach((frame) => socket.send(frame));
+
+// On both sides, for each new socket:
+socket.on("message", (data) => link.receive(String(data)));
+socket.on("close", () => link.detach());
+```
+
+AAI opens no socket itself. The app supplies a transport that keeps messages
+whole and in order, connects again when it drops, notices when it died silently,
+and has authenticated both sides. One link carries one connection. Calls and
+event streams carry on over the next link, and nothing is sent to the assistant
+twice. While the client is away, `describe()` says `unreachable` and `send`
+throws a retryable error: the app half stores nothing, so keep the message and
+send it again with the same ids. Keep the client's store too. With a new store,
+use a new connection.
+
+Assistants that call the app, like those behind the inbox, do not need this.
+
 ## Example
 
 See [`examples/inbox.ts`](examples/inbox.ts). To serve a real assistant:
@@ -59,6 +91,7 @@ const response = await handle(request, { routeId });
 |---|---|
 | Inbox and MCP endpoint | Tested with the official MCP client. No hosted assistant (ChatGPT Dots, Grok Bot, Claude Duet, Meta Muse) has been connected yet. |
 | Wake-up | MCP Events (`aai/wake/mcp-events`) is tested with a simulated receiver, not yet with a real ChatGPT Dot. See [examples/dots](examples/dots/README.md). |
+| Link (`aai/client`, `aai/server`) | Every conformance scenario passes over a link that keeps dropping, with the inbox and with a real OpenClaw Gateway. Not yet used in an app. |
 | OpenClaw | Tested against a real Gateway, version 2026.12.24, with a stub model. See [docs/openclaw.md](docs/openclaw.md). |
 | Hermes, proactive messages, approvals, attachments | Not started. |
 

@@ -249,13 +249,14 @@ export class Journal {
   }
 
   /** `maintain` runs before each look at the log, so time-based changes appear without another call. */
-  async *events(after: string | undefined, maintain?: () => Promise<void>): AsyncGenerator<AssistantEvent> {
+  async *events(after: string | undefined, signal?: AbortSignal, maintain?: () => Promise<void>): AsyncGenerator<AssistantEvent> {
     let cursor = after ?? pad(0);
     let version = 0;
-    while (!this.#closed) {
-      const changed = this.#nextChange();
+    const stopped = (): boolean => this.#closed || signal?.aborted === true;
+    while (!stopped()) {
+      const changed = this.#nextChange(signal);
       if (maintain !== undefined) await maintain();
-      if (this.#closed) return;
+      if (stopped()) return;
       const batch = await this.#options.store.transaction(this.connectionId, (tx) =>
         new JournalTx(tx, 0, { cursor: 0, order: 0 }).eventsAfter(cursor, 100),
       );
@@ -280,15 +281,17 @@ export class Journal {
     for (const resolve of [...this.#waiting]) resolve();
   }
 
-  #nextChange(): Promise<void> {
+  #nextChange(signal: AbortSignal | undefined): Promise<void> {
     return new Promise((resolve) => {
       const done = (): void => {
         clearTimeout(timer);
+        signal?.removeEventListener("abort", done);
         this.#waiting.delete(done);
         resolve();
       };
       const timer = setTimeout(done, this.#options.pollMs ?? 1000);
       this.#waiting.add(done);
+      signal?.addEventListener("abort", done);
     });
   }
 }

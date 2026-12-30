@@ -141,8 +141,8 @@ class OpenClawConnection implements AssistantConnection {
     throw aaiError("input_unsupported", "OpenClaw asks its questions as normal messages. Answer with a new turn.");
   }
 
-  events(after?: string) {
-    return this.#journal.events(after);
+  events(after?: string, signal?: AbortSignal) {
+    return this.#journal.events(after, signal);
   }
 
   async cancel(turnId: string): Promise<StopReceipt> {

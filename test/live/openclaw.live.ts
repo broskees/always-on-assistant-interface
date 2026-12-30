@@ -10,7 +10,9 @@ import { scenarios } from "../../src/conformance/index.ts";
 import type { Rig } from "../../src/conformance/index.ts";
 import { MemoryStore } from "../../src/index.ts";
 import type { AssistantConnection, AssistantEvent } from "../../src/index.ts";
-import { collect, mailbox } from "../util.ts";
+import { serveConnection } from "../../src/link/client.ts";
+import { createRemoteConnection } from "../../src/link/server.ts";
+import { collect, flaky, linkUp, mailbox } from "../util.ts";
 import { TOKEN, startRealGateway, startStubModel } from "./real-gateway.ts";
 
 interface Prompt {
@@ -49,6 +51,21 @@ function tagged(connection: AssistantConnection, tag: string): AssistantConnecti
   return new Proxy(connection, { get: (target, key) => (key === "send" ? send : typeof Reflect.get(target, key) === "function" ? Reflect.get(target, key).bind(target) : Reflect.get(target, key)) });
 }
 
+/** Uses the connection through a link that keeps dropping. Closing the result closes everything. */
+function linked(connection: AssistantConnection): AssistantConnection {
+  const client = serveConnection(connection);
+  const remote = createRemoteConnection();
+  const link = linkUp(client, remote, flaky(1));
+  const close = async (): Promise<void> => {
+    link.stop();
+    await remote.close();
+    client.close();
+    await connection.close();
+  };
+  return { ...remote, close };
+}
+const ways: [string, (connection: AssistantConnection) => AssistantConnection][] = [["directly", (connection) => connection], ["over a failing link", linked]];
+
 const state = (wanted: string, turnId = "turn-1") => (event: AssistantEvent) => event.type === "turn.updated" && event.turnId === turnId && event.state === wanted;
 const finals = (events: AssistantEvent[]) => events.flatMap((event) => (event.type === "message.final" ? [event.text] : []));
 
@@ -65,14 +82,15 @@ describe("conformance: a real OpenClaw Gateway", { concurrency: 4 }, () => {
   });
   after(() => world.dispose());
 
-  for (const [index, scenario] of scenarios.entries()) {
-    it(scenario.name, { timeout: 12_000 }, async () => {
+  const cases = ways.flatMap(([way, wrap]) => scenarios.map((scenario) => ({ way, wrap, scenario })));
+  for (const [index, { way, wrap, scenario }] of cases.entries()) {
+    it(`${way}: ${scenario.name}`, { timeout: 12_000 }, async () => {
       const tag = `rig-${index}`;
       const received: string[] = [];
       const opened: AssistantConnection[] = [];
       const rig: Rig = {
         async open() {
-          const connection = await world.open(tag);
+          const connection = wrap(await world.open(tag));
           opened.push(connection);
           return tagged(connection, tag);
         },
@@ -94,11 +112,11 @@ describe("conformance: a real OpenClaw Gateway", { concurrency: 4 }, () => {
 });
 
 describe("a real OpenClaw Gateway goes away during a turn", { concurrency: true }, () => {
-  for (const signal of ["SIGTERM", "SIGKILL"] as const) {
-    it(`${signal === "SIGTERM" ? "restart" : "crash"}: the turn ends or is reported uncertain, and the thread goes on`, { timeout: 45_000 }, async (t) => {
+  for (const [signal, way, wrap] of (["SIGTERM", "SIGKILL"] as const).flatMap((signal) => ways.map(([way, wrap]) => [signal, way, wrap] as const))) {
+    it(`${way}, ${signal === "SIGTERM" ? "restart" : "crash"}: the turn ends or is reported uncertain, and the thread goes on`, { timeout: 45_000 }, async (t) => {
       const world = await startWorld();
       t.after(() => world.dispose());
-      const connection = tagged(await world.open("c"), "c");
+      const connection = tagged(wrap(await world.open("c")), "c");
       t.after(() => connection.close());
       await connection.send({ threadId: "t", turnId: "turn-1", messageId: "m1", text: "Request 1" });
       await world.box("c").next();

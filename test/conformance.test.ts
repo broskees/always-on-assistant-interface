@@ -10,7 +10,10 @@ import type { InboxConnection } from "../src/inbox/index.ts";
 import { MemoryStore } from "../src/index.ts";
 import { SqliteStore } from "../src/node/index.ts";
 import { FakeGateway } from "./fake-gateway.ts";
-import { mailbox } from "./util.ts";
+import { flaky, linkUp, mailbox } from "./util.ts";
+import { serveConnection } from "../src/link/client.ts";
+import type { LinkClient } from "../src/link/client.ts";
+import { createRemoteConnection } from "../src/link/server.ts";
 
 const connectionId = "connection-1";
 
@@ -76,10 +79,38 @@ async function openClawRig(): Promise<Rig> {
   };
 }
 
+/**
+ * The same adapter, used through a link that keeps dropping. Reopening restarts
+ * the app only: the client beside the assistant goes on.
+ */
+async function linkedRig(rig: Rig): Promise<Rig> {
+  let client: LinkClient | undefined;
+  let inner: Awaited<ReturnType<Rig["open"]>> | undefined;
+  const cables: ReturnType<typeof linkUp>[] = [];
+  return {
+    ...rig,
+    async open() {
+      inner ??= await rig.open();
+      client ??= serveConnection(inner, { idleMs: 200 });
+      const remote = createRemoteConnection({ timeoutMs: 10_000 });
+      cables.at(-1)?.stop();
+      cables.push(linkUp(client, remote, flaky(cables.length + 1)));
+      return remote;
+    },
+    async dispose() {
+      cables.at(-1)?.stop();
+      client?.close();
+      await rig.dispose();
+    },
+  };
+}
+
 const adapters: { [name: string]: () => Rig | Promise<Rig> } = {
   "inbox in memory": () => inboxRig(false),
   "inbox in SQLite": () => inboxRig(true),
   openclaw: openClawRig,
+  "inbox over a failing link": () => linkedRig(inboxRig(false)),
+  "openclaw over a failing link": async () => linkedRig(await openClawRig()),
 };
 
 for (const [name, setup] of Object.entries(adapters)) {
