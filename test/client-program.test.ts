@@ -109,6 +109,17 @@ describe("the client program", { concurrency: true }, () => {
     if (process.platform !== "win32") assert.deepEqual(await once(second, "exit"), [0, null]);
   });
 
+  it("takes a text with every line separator, in pieces", { timeout: 30_000 }, async (t) => {
+    const { gateway, config } = await setup(t);
+    const child = start(t, config);
+    const remote = createRemoteConnection();
+    relay(child, remote);
+    const text = `one\u2028two\u2029three\r\nfour\u0085${"é".repeat(200_000)}`;
+    await remote.send({ ...message(1), text });
+    assert.equal((await gateway.nextRun()).text, text);
+    await remote.close();
+  });
+
   it("says why it cannot start, without the secret", { timeout: 30_000 }, async (t) => {
     const good = { adapter: "openclaw", connectionId: "c", store: path.join(os.tmpdir(), "aai-never-made.db"), url: "ws://127.0.0.1:1", auth: { token: SECRET } };
     const cases: [object | string, RegExp][] = [
