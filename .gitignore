@@ -8,3 +8,5 @@ __pycache__/
 build/
 .pytest_cache/
 .aai-dots/
+build/
+__pycache__/
