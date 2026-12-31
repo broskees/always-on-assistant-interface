@@ -16,7 +16,8 @@ Open http://127.0.0.1:8788, choose an assistant and follow its steps there:
 1. Add the inbox to the assistant, with a button that copies what to paste. The
    sign-in page shows a number: press **Allow** beside the same number on the
    testbed page.
-2. Say "Set up my AAI testbed inbox" to the assistant. It asks the inbox what is
+2. Send the assistant the message that the page gives you. A Dot also needs the
+   plugin installed in its own profile first. The assistant asks the inbox what is
    left to do, through the tool `set_up`, and does it. For Grok you also copy the
    routine's URL and key to the page, because a key does not belong in a chat.
 3. The first test runs by itself.

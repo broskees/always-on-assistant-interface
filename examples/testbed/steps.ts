@@ -29,7 +29,8 @@ export interface Progress {
   answer: Result | undefined;
 }
 
-const SAY = "Set up my AAI testbed inbox.";
+// Not "my inbox" alone: a real Dot took that for email.
+const SAY = "Use the AAI testbed plugin (an MCP server, not email): call its set_up tool and do what it says.";
 const ALLOW = "A sign-in page opens there. Come back here and press Allow.";
 
 function add(id: Id, url: string): Pick<Step, "title" | "text" | "link" | "copy"> {
@@ -70,6 +71,8 @@ export function connecting({ id, base, signedIn, configured, setUp, connection, 
   const first: Step = { ...add(id, `${base}/${id}/mcp`), done: signedIn };
   const say = { label: "Copy message", text: SAY };
   const finish: Step = { title: "Let it finish the setup", done: setUp && (wakes || id === "duet" || id === "muse"), text: ["Send it this message. It does the rest itself."], copy: [say] };
+  // Adding it to ChatGPT does not give it to the Dot.
+  if (id === "dot") finish.text = ["Click the Dot's name at the top of its chat, then Customize, Plugins, and install AAI testbed.", "Then send it this message."];
   if (id === "dot" && setUp && !wakes) finish.text = ["It has read what to do, and has not subscribed yet. If it stopped, send the message again."];
   const steps = [first, finish];
   if (id === "grok") {
