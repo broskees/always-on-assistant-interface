@@ -5,6 +5,7 @@
 //
 //   stdin   the first line is the configuration, every later line one frame
 //   stdout  one frame per line, nothing else
+//           (a line ends at "\n" only: a text may hold U+2028)
 //   stderr  why it could not start
 //
 // The configuration comes over stdin because it holds a secret, and arguments
@@ -13,14 +14,13 @@
 // and repeats what was not answered.
 
 import * as fs from "node:fs";
-import * as readline from "node:readline";
 import { createDeviceIdentity, openOpenClaw } from "../adapters/openclaw/index.ts";
 import type { DeviceIdentity } from "../adapters/openclaw/index.ts";
 import { serveConnection } from "../link/client.ts";
 import type { AssistantConnection } from "../runtime.ts";
 import { SqliteStore } from "./sqlite-store.ts";
 
-export interface ClientConfig {
+interface ClientConfig {
   adapter: "openclaw";
   connectionId: string;
   /** A SQLite file for this connection alone. It holds messages and the device key, so only its owner may read it. */
@@ -31,10 +31,9 @@ export interface ClientConfig {
 }
 
 /** Runs until stdin ends or the process is told to stop. */
-export async function runClient(): Promise<void> {
-  const lines = readline.createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY })[Symbol.asyncIterator]();
-  const first = await lines.next();
-  const config = parseConfig(first.done === true ? "" : first.value);
+async function run(): Promise<void> {
+  const lines = linesOf(process.stdin.setEncoding("utf8"));
+  const config = parseConfig((await lines.next()).value ?? "");
 
   // Made here first, so that it never exists with wider permissions.
   fs.closeSync(fs.openSync(config.store, "a", 0o600));
@@ -55,8 +54,23 @@ export async function runClient(): Promise<void> {
   process.stdout.on("error", () => void stop());
   process.once("SIGTERM", () => void stop());
   process.once("SIGINT", () => void stop());
-  for (let line = await lines.next(); line.done !== true; line = await lines.next()) link.receive(line.value);
+  for await (const line of lines) link.receive(line);
   await stop();
+}
+
+/** Not `readline`: it also ends a line at U+2028 and U+2029, which JSON allows inside a text. */
+async function* linesOf(input: AsyncIterable<string>): AsyncGenerator<string, undefined> {
+  let line: string[] = [];
+  for await (const chunk of input) {
+    const [rest, ...next] = chunk.split("\n");
+    line.push(rest!);
+    for (const start of next) {
+      yield line.join("");
+      line = [start];
+    }
+  }
+  if (line.join("") !== "") yield line.join("");
+  return undefined;
 }
 
 /** The key the Gateway pairs with. A new one would need the owner's approval again, so it is kept. */
@@ -87,9 +101,7 @@ function parseConfig(line: string): ClientConfig {
   return value as ClientConfig;
 }
 
-if (import.meta.main) {
-  runClient().catch((error: unknown) => {
-    process.stderr.write(`aai-client: ${error instanceof Error ? error.message : "failed"}\n`);
-    process.exit(1);
-  });
-}
+run().catch((error: unknown) => {
+  process.stderr.write(`aai-client: ${error instanceof Error ? error.message : "failed"}\n`);
+  process.exit(1);
+});
