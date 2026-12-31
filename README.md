@@ -58,7 +58,7 @@ const response = await handle(request, { routeId });
 | | State |
 |---|---|
 | Inbox and MCP endpoint | Tested with the official MCP client. No hosted assistant (ChatGPT Dots, Grok Bot, Claude Duet, Meta Muse) has been connected yet. |
-| Wake-up | The `Notifier` interface exists. No provider's notifier is written. |
+| Wake-up | MCP Events (`aai/wake/mcp-events`) is tested with a simulated receiver, not yet with a real ChatGPT Dot. See [examples/dots](examples/dots/README.md). |
 | OpenClaw | Tested against a real Gateway, version 2026.12.24, with a stub model. See [docs/openclaw.md](docs/openclaw.md). |
 | Hermes, proactive messages, approvals, attachments | Not started. |
 

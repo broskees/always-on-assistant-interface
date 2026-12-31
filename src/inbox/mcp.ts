@@ -17,7 +17,16 @@ const INSTRUCTIONS = [
   "After finish, call claim_next again until it returns empty.",
 ].join(" ");
 
+/** MCP Events methods. `createMcpEvents` in `aai/wake/mcp-events` implements them. */
+export interface McpEvents {
+  list(caller: AssistantCaller): Promise<object>;
+  subscribe(caller: AssistantCaller, params: { [key: string]: unknown }): Promise<object>;
+  unsubscribe(caller: AssistantCaller, params: { [key: string]: unknown }): Promise<object>;
+}
+
 export interface McpHandlerOptions {
+  /** Lets the assistant subscribe to be woken. */
+  events?: McpEvents;
   serverInfo?: { name: string; version: string };
 }
 
@@ -117,6 +126,7 @@ const HOST_TOOLS: McpTool[] = [
 
 export function createMcpHandler(port: InboxPort, options: McpHandlerOptions = {}): McpHandler {
   const serverInfo = options.serverInfo ?? { name: "aai-inbox", version: "0.1.0" };
+  const { events } = options;
   // The same list for every caller and every moment. Which host tools exist is
   // answered by search_tools, per turn.
   const tools = port.hasTools ? [...INBOX_TOOLS, ...HOST_TOOLS] : INBOX_TOOLS;
@@ -126,7 +136,7 @@ export function createMcpHandler(port: InboxPort, options: McpHandlerOptions = {
       case "initialize": {
         const requested = params.protocolVersion;
         const protocolVersion = typeof requested === "string" && VERSIONS.includes(requested) ? requested : VERSIONS[0];
-        return { protocolVersion, capabilities: { tools: {} }, serverInfo, instructions: INSTRUCTIONS };
+        return { protocolVersion, capabilities: { tools: {}, ...(events === undefined ? {} : { events: {} }) }, serverInfo, instructions: INSTRUCTIONS };
       }
       case "ping":
         return {};
@@ -134,7 +144,7 @@ export function createMcpHandler(port: InboxPort, options: McpHandlerOptions = {
         return { tools: tools.map(({ run: _run, ...definition }) => definition) };
       case "tools/call": {
         const found = tools.find((candidate) => candidate.name === params.name);
-        if (found === undefined) throw new RpcError(-32602, `Unknown tool: ${String(params.name)}`);
+        if (found === undefined) throw new McpRpcError(-32602, `Unknown tool: ${String(params.name)}`);
         const args = params.arguments ?? {};
         const problem = checkArguments(found, args);
         if (problem !== undefined) return toolResult({ code: "validation", message: problem }, true);
@@ -144,8 +154,14 @@ export function createMcpHandler(port: InboxPort, options: McpHandlerOptions = {
           return toolResult(toErrorData(error), true);
         }
       }
+      case "events/list":
+      case "events/subscribe":
+      case "events/unsubscribe":
+        if (events === undefined) throw new McpRpcError(-32601, `Method not found: ${method}`);
+        if (method === "events/list") return events.list(caller);
+        return method === "events/subscribe" ? events.subscribe(caller, params) : events.unsubscribe(caller, params);
       default:
-        throw new RpcError(-32601, `Method not found: ${method}`);
+        throw new McpRpcError(-32601, `Method not found: ${method}`);
     }
   };
 
@@ -165,17 +181,20 @@ export function createMcpHandler(port: InboxPort, options: McpHandlerOptions = {
     try {
       return rpcResponse(200, message.id, { result: await dispatch(message.method, isObject(message.params) ? message.params : {}, caller) });
     } catch (error) {
-      const { code, message: detail } = error instanceof RpcError ? error : { code: -32603, message: error instanceof AaiError ? error.message : "Internal error." };
-      return rpcResponse(200, message.id, { error: { code, message: detail } });
+      if (error instanceof McpRpcError) return rpcResponse(200, message.id, { error: { code: error.code, message: error.message, ...(error.data === undefined ? {} : { data: error.data }) } });
+      return rpcResponse(200, message.id, { error: { code: -32603, message: error instanceof AaiError ? error.message : "Internal error." } });
     }
   };
 }
 
-class RpcError extends Error {
+/** An error answered as a JSON-RPC error rather than as a tool result. */
+export class McpRpcError extends Error {
   readonly code: number;
-  constructor(code: number, message: string) {
+  readonly data: object | undefined;
+  constructor(code: number, message: string, data?: object) {
     super(message);
     this.code = code;
+    this.data = data;
   }
 }
 

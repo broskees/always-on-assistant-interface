@@ -25,6 +25,11 @@
       "types": "./dist/inbox/index.d.ts",
       "default": "./dist/inbox/index.js"
     },
+    "./wake/mcp-events": {
+      "development": "./src/wake/mcp-events.ts",
+      "types": "./dist/wake/mcp-events.d.ts",
+      "default": "./dist/wake/mcp-events.js"
+    },
     "./adapters/openclaw": {
       "development": "./src/adapters/openclaw/index.ts",
       "types": "./dist/adapters/openclaw/index.d.ts",
