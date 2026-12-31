@@ -13,9 +13,10 @@ import * as path from "node:path";
 
 export const TOKEN = "aai-live-test-token";
 
-/** What a stub model sees of a request: the last message's role, and whether it may use tools. */
+/** What a stub model sees of a request: the last message, and whether it may use tools. */
 export interface StubRequest {
   lastRole: string | undefined;
+  lastContent: string;
   hasTools: boolean;
 }
 
@@ -32,7 +33,7 @@ export async function startStubModel(reply: (prompt: string, request: StubReques
         response.write(`data: ${JSON.stringify({ id: "stub", object: "chat.completion.chunk", created: 1, model: "stub", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
       response.writeHead(200, { "content-type": "text/event-stream" });
       send({ role: "assistant", content: "" });
-      const text = await reply(prompt, { lastRole: messages.at(-1)?.role, hasTools: tools.length > 0 });
+      const text = await reply(prompt, { lastRole: messages.at(-1)?.role, lastContent: JSON.stringify(messages.at(-1)?.content ?? ""), hasTools: tools.length > 0 });
       if (response.destroyed) return;
       if (typeof text === "string") {
         send({ content: text.slice(0, 5) });

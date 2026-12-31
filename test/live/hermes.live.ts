@@ -138,7 +138,10 @@ describe("a real Hermes", { concurrency: 5 }, () => {
     t.diagnostic(JSON.stringify(opened.request));
     const blue = opened.request.options?.find(({ label }) => label.includes("Blue"));
     await connection.respond({ requestId: opened.request.requestId, responseKey: "k", answer: blue === undefined ? { text: "Blue" } : { optionId: blue.optionId } });
-    (await world.box("question").next()).answer("Blue it is.");
+    const after = await world.box("question").next();
+    assert.equal(after.lastRole, "tool");
+    assert.match(after.lastContent, /user_response[^}]*Blue/);
+    after.answer("Blue it is.");
     assert.deepEqual(finals(await collect(connection, state("completed"))), ["Blue it is."]);
   });
 });

@@ -11,5 +11,6 @@
 - Reach a provider only through an interface it documents for outside clients.
 - A fake is not evidence about a provider. When you change the OpenClaw adapter,
   run `test:openclaw` too, and copy what the real Gateway did into
-  `test/fake-gateway.ts`.
+  `test/fake-gateway.ts`. The same goes for Hermes, with `test:hermes` and
+  `test/fake-hermes.ts`.
 - `node --run gate` runs every check. Use pnpm through corepack, 12.16.1.

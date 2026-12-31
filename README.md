@@ -13,19 +13,31 @@ host app does that and sends an ordinary message.
 
 ## Two ways to deliver a message
 
-| | Inbox (`aai/inbox`) | Direct (`aai/adapters/openclaw`) |
+| | Inbox (`aai/inbox`) | Direct (`aai/adapters/openclaw`, `aai/adapters/hermes`) |
 |---|---|---|
-| For | Assistants hosted by a provider, which call the app over MCP | Assistants the app can reach |
+| For | Assistants hosted by a provider, which call the app over MCP: ChatGPT Dots, Grok Bot, Claude Duet, Meta Muse | Assistants the app can reach: OpenClaw, Hermes |
 | Starting work | The app wakes the assistant if it can, and the assistant claims the turn | The app submits the turn |
 | Threads | One per connection, or one per authenticated route | A session per thread |
-| Stop | Refuses further calls; the assistant itself may go on | Stops the run, confirmed by the Gateway |
+| Stop | Refuses further calls; the assistant itself may go on | Stops the run, confirmed by the assistant |
 
 The host code is the same for both: `send`, `respond`, `events`, `cancel`,
 `describe`, `disconnect`. `describe()` says what the connection can really do.
 
+## Starting an assistant behind the inbox
+
+| Way | For | How |
+|---|---|---|
+| `aai/wake/mcp-events` | ChatGPT Dots | The assistant subscribes at the inbox, and each wake is a signed POST to it |
+| `aai/wake/webhook` | Grok Bot | A POST with a key to the webhook of a routine that the owner made |
+| `aai/wake/check` | Meta Muse (experimental) | The assistant's own background check asks every few seconds whether work waits |
+| No notifier | Claude Duet, or any of them | A person asks the assistant to check its inbox. `describe()` says `manual`. |
+
+No wake says anything about the message. `PICKUP_PROMPT` in `aai/inbox` is the
+instruction to put in a routine, or for a person to paste.
+
 ## When the app cannot reach the assistant
 
-An OpenClaw on a laptop or a home server is often out of the app's reach. Then
+An OpenClaw or Hermes on a laptop or a home server is often out of the app's reach. Then
 run the adapter beside the assistant and join the two with a link:
 
 ```ts
@@ -95,11 +107,15 @@ const response = await handle(request, { routeId });
 | | State |
 |---|---|
 | Inbox and MCP endpoint | Tested with the official MCP client. No hosted assistant (ChatGPT Dots, Grok Bot, Claude Duet, Meta Muse) has been connected yet. |
-| Wake-up | MCP Events (`aai/wake/mcp-events`) is tested with a simulated receiver, not yet with a real ChatGPT Dot. See [examples/dots](examples/dots/README.md). |
-| Link (`aai/client`, `aai/server`) | Every conformance scenario passes over a link that keeps dropping, with the inbox and with a real OpenClaw Gateway. Not yet used in an app. |
+| Waking | The three ways are tested with simulated receivers, not yet with a real Dot, Grok or Muse. |
+| Link (`aai/client`, `aai/server`) | Every conformance scenario passes over a link that keeps dropping, with the inbox, a real OpenClaw Gateway and a real Hermes. Not yet used in an app. |
 | `aai-client` and the Python half | Tested together over a failing relay, and the standalone macOS build against a real OpenClaw Gateway. CI runs the standalone build on every system it is made for. |
 | OpenClaw | Tested against a real Gateway, version 2026.12.24, with a stub model. See [docs/openclaw.md](docs/openclaw.md). |
-| Hermes, proactive messages, approvals, attachments | Not started. |
+| Hermes | Tested against a real Hermes, version 1.1.2, with a stub model, including approvals and questions. See [docs/hermes.md](docs/hermes.md). |
+| Proactive messages, attachments | Not started. |
+
+To try any of the six, use the [testbed](examples/testbed/README.md). With
+`node --run testbed -- --simulate` it needs no account.
 
 ## Development
 
@@ -107,6 +123,7 @@ const response = await handle(request, { routeId });
 corepack pnpm@12.16.1 install
 node --run gate      # codegen check, build, types, rules, tests, Python tests, example (needs Python 3.11)
 OPENCLAW_ENTRY=/path/to/node_modules/openclaw/openclaw.mjs node --run test:openclaw
+HERMES_BIN=/path/to/hermes node --run test:hermes
 ```
 
 The JSON Schemas in `spec/v1` are the source of truth. Edit them, then run

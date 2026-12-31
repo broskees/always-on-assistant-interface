@@ -84,6 +84,7 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "test:openclaw": "node --test test/live/openclaw.live.ts",
     "test:hermes": "node --test test/live/hermes.live.ts",
+    "testbed": "node --conditions=development examples/testbed/server.ts",
     "gate": "node --run codegen:check && node --run build && node --run typecheck && node --run check:rules && node --run test && node --run test:python && node examples/inbox.ts",
     "build:binary": "bun scripts/build-binary.ts",
     "test:python": "python3 -W error -m unittest discover -s clients/python/tests -t clients/python"
