@@ -239,11 +239,13 @@ export class Journal {
     const result = await store.transaction(connectionId, async (tx) => {
       const before = (await tx.get("meta")) as Meta | undefined;
       const text = JSON.stringify(before);
+      // Read now: the work below changes `before` itself.
+      const cursor = before?.cursor ?? 0;
       const journal = new JournalTx(tx, clock.now(), before ?? { cursor: 0, order: 0 });
       const value = await work(journal);
       if (JSON.stringify(journal.meta) !== text) await tx.put("meta", journal.meta);
       ended = journal.ended;
-      emitted = journal.meta.cursor !== (before?.cursor ?? 0);
+      emitted = journal.meta.cursor !== cursor;
       return value;
     });
     for (const turnId of ended) this.#partials.delete(turnId);
