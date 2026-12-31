@@ -165,7 +165,7 @@ export function createSimulation(): Simulation {
       void serveHermes();
       await assistants.get("openclaw")!.configure({ address: gateway.url, secret: "token" });
       await assistants.get("hermes")!.configure({ address: hermes.url, secret: hermes.key });
-      for (const [id, callback] of [["dot", "https://chatgpt.com/callback"], ["grok", "https://grok.simulated/callback"], ["duet", "https://claude.ai/api/mcp/auth_callback"], ["muse", "https://muse.simulated/callback"]] as const) {
+      for (const [id, callback] of [["dot", "https://chatgpt.com/callback"], ["grok", "http://localhost:8787/callback"], ["duet", "https://claude.ai/api/mcp/auth_callback"], ["muse", "https://muse.simulated/callback"]] as const) {
         const caller = new Caller(`${base}/${id}`, (code) => allow(id, code));
         await caller.signIn(callback);
         callers.set(id, caller);

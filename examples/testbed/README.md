@@ -59,5 +59,5 @@ so. A question then needs a second pickup.
   folder to start over.
 - A Dot's subscription lasts one hour here, to show whether it is renewed.
 - Sign-ins for Dots and Duet may only return to chatgpt.com and claude.ai. Grok and
-  Muse do not document their return address, so the page shows it beside Allow
-  and the log records it.
+  Muse do not document theirs, so any https address is taken, and `localhost`,
+  which Grok Bot uses on its own computer. The page shows it beside Allow.

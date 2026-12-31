@@ -39,6 +39,10 @@ it("the testbed checks a stand-in for each of the six assistants", { timeout: 60
   assert.equal((await fetch(`${base}/muse/check/guess`)).status, 404);
   assert.equal((await fetch(`${base}/duet/register`, { method: "POST", body: JSON.stringify({ redirect_uris: ["https://elsewhere.example/callback"] }) })).status, 400);
 
+  // Only an assistant without a documented return address may use its own computer, and no other plain http.
+  const register = async (id: string, uri: string): Promise<number> => (await fetch(`${base}/${id}/register`, { method: "POST", body: JSON.stringify({ redirect_uris: [uri] }) })).status;
+  assert.deepEqual([await register("grok", "http://localhost:8787/callback"), await register("grok", "http://elsewhere.example/callback"), await register("dot", "http://localhost:8787/callback")], [201, 400, 400]);
+
   // A sign-in gives nothing until the person allows it, and nothing after a refusal.
   const callback = "https://claude.ai/callback";
   const client = (await (await fetch(`${base}/duet/register`, { method: "POST", body: JSON.stringify({ redirect_uris: [callback] }) })).json()) as { client_id: string };

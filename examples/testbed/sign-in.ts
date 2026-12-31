@@ -59,9 +59,12 @@ export function createSignIn({ store, base, assistants, log }: SignInOptions) {
 
   const returnable = (id: string, uri: unknown): uri is string => {
     if (typeof uri !== "string" || !URL.canParse(uri)) return false;
-    const { protocol, origin, hash } = new URL(uri);
+    const { protocol, origin, hash, hostname } = new URL(uri);
     const { callback } = assistants[id]!;
-    return protocol === "https:" && hash === "" && (callback === undefined || origin === callback);
+    if (hash !== "") return false;
+    if (callback !== undefined) return origin === callback;
+    // Grok Bot signs in from a program on its own computer. PKCE keeps the code useless to others there.
+    return protocol === "https:" || (protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(hostname));
   };
 
   const issue = async (id: string): Promise<Response> => {
