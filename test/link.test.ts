@@ -55,9 +55,8 @@ describe("link", { concurrency: true }, () => {
       assert.equal((await remote.cancel("turn-2")).result, "withdrawn", where);
       const seen = await reading;
       assert.deepEqual(seen, await collect(inbox, ended("turn-2")), where);
-      await tick(1);
-      const kinds = link.frames.map((frame) => JSON.parse(frame).type as string);
-      if (breakAt === 0) assert.equal(kinds.filter((kind) => kind === "ack").length, kinds.filter((kind) => kind === "result").length, "every answer is confirmed");
+      const framesOf = (kind: string) => link.frames.filter((frame) => JSON.parse(frame).type === kind).length;
+      if (breakAt === 0) await until(() => framesOf("ack") === framesOf("result"));
       const total = count;
       link.stop();
       return total;

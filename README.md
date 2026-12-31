@@ -44,6 +44,11 @@ socket.on("message", (data) => link.receive(String(data)));
 socket.on("close", () => link.detach());
 ```
 
+For hosts in other languages, `aai-client` is the first half as a program: it
+takes its configuration as the first line on stdin, then exchanges frames as
+lines on stdin and stdout. `node --run build:binary` builds it as one file that
+needs no Node. The second half also exists [for Python](clients/python/README.md).
+
 AAI opens no socket itself. The app supplies a transport that keeps messages
 whole and in order, connects again when it drops, notices when it died silently,
 and has authenticated both sides. One link carries one connection. Calls and
@@ -92,6 +97,7 @@ const response = await handle(request, { routeId });
 | Inbox and MCP endpoint | Tested with the official MCP client. No hosted assistant (ChatGPT Dots, Grok Bot, Claude Duet, Meta Muse) has been connected yet. |
 | Wake-up | MCP Events (`aai/wake/mcp-events`) is tested with a simulated receiver, not yet with a real ChatGPT Dot. See [examples/dots](examples/dots/README.md). |
 | Link (`aai/client`, `aai/server`) | Every conformance scenario passes over a link that keeps dropping, with the inbox and with a real OpenClaw Gateway. Not yet used in an app. |
+| `aai-client` and the Python half | Tested together over a failing relay, and the standalone macOS build against a real OpenClaw Gateway. Builds for other systems have not been run. Nothing is released. |
 | OpenClaw | Tested against a real Gateway, version 2026.12.24, with a stub model. See [docs/openclaw.md](docs/openclaw.md). |
 | Hermes, proactive messages, approvals, attachments | Not started. |
 
@@ -99,7 +105,7 @@ const response = await handle(request, { routeId });
 
 ```bash
 corepack pnpm@12.16.1 install
-node --run gate      # codegen check, build, types, rules, tests, example
+node --run gate      # codegen check, build, types, rules, tests, Python tests, example (needs Python 3.11)
 OPENCLAW_ENTRY=/path/to/node_modules/openclaw/openclaw.mjs node --run test:openclaw
 ```
 

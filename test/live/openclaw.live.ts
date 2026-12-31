@@ -4,6 +4,12 @@
 //   OPENCLAW_ENTRY=/path/to/node_modules/openclaw/openclaw.mjs pnpm run test:openclaw
 
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import * as readline from "node:readline";
 import { after, before, describe, it } from "node:test";
 import { createDeviceIdentity, openOpenClaw } from "../../src/adapters/openclaw/index.ts";
 import { scenarios } from "../../src/conformance/index.ts";
@@ -108,6 +114,32 @@ describe("conformance: a real OpenClaw Gateway", { concurrency: 4 }, () => {
         await rig.dispose();
       }
     });
+  }
+});
+
+// The standalone build brings its own WebSocket and signing code, so it is tried on the real thing too: AAI_CLIENT=build/aai-client-…
+it("the client program serves a real OpenClaw Gateway, also after a restart", { timeout: 45_000 }, async (t) => {
+  const world = await startWorld();
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "aai-"));
+  const program = process.env.AAI_CLIENT === undefined ? [process.execPath, path.resolve("src/node/aai-client.ts")] : [path.resolve(process.env.AAI_CLIENT)];
+  t.after(async () => {
+    await world.dispose();
+    fs.rmSync(directory, { recursive: true });
+  });
+  for (const n of [1, 2]) {
+    const child = spawn(program[0]!, program.slice(1), { stdio: ["pipe", "pipe", "inherit"] });
+    t.after(() => void child.kill("SIGKILL"));
+    child.stdin.write(`${JSON.stringify({ adapter: "openclaw", connectionId: "program", store: path.join(directory, "c.db"), url: world.gateway.url, auth: { token: TOKEN } })}\n`);
+    const remote = createRemoteConnection();
+    const link = remote.attach((frame) => void child.stdin.write(`${frame}\n`));
+    readline.createInterface({ input: child.stdout }).on("line", (line) => link.receive(line));
+    await remote.send({ threadId: "t", turnId: `turn-${n}`, messageId: `m${n}`, text: `[c] Request ${n}` });
+    (await world.box("c").next()).answer(`Answer ${n}`);
+    const events = await collect(remote, state("completed", `turn-${n}`));
+    assert.deepEqual(finals(events), ["Answer 1", "Answer 2"].slice(0, n));
+    await remote.close();
+    child.stdin.end();
+    assert.deepEqual(await once(child, "exit"), [0, null]);
   }
 });
 

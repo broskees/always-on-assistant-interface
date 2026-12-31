@@ -1,0 +1,95 @@
+#!/usr/bin/env node
+// `aai-client`: one assistant connection as a program, for hosts not written in
+// JavaScript. The host starts it beside the assistant and passes link frames
+// (spec/v1/link.schema.json) through.
+//
+//   stdin   the first line is the configuration, every later line one frame
+//   stdout  one frame per line, nothing else
+//   stderr  why it could not start
+//
+// The configuration comes over stdin because it holds a secret, and arguments
+// are visible to other programs. The program ends when stdin ends. The host may
+// drop frames while the app is away: the app's half says hello when it is back,
+// and repeats what was not answered.
+
+import * as fs from "node:fs";
+import * as readline from "node:readline";
+import { createDeviceIdentity, openOpenClaw } from "../adapters/openclaw/index.ts";
+import type { DeviceIdentity } from "../adapters/openclaw/index.ts";
+import { serveConnection } from "../link/client.ts";
+import type { AssistantConnection } from "../runtime.ts";
+import { SqliteStore } from "./sqlite-store.ts";
+
+export interface ClientConfig {
+  adapter: "openclaw";
+  connectionId: string;
+  /** A SQLite file for this connection alone. It holds messages and the device key, so only its owner may read it. */
+  store: string;
+  url: string;
+  auth: { token?: string; password?: string };
+  agentId?: string;
+}
+
+/** Runs until stdin ends or the process is told to stop. */
+export async function runClient(): Promise<void> {
+  const lines = readline.createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY })[Symbol.asyncIterator]();
+  const first = await lines.next();
+  const config = parseConfig(first.done === true ? "" : first.value);
+
+  // Made here first, so that it never exists with wider permissions.
+  fs.closeSync(fs.openSync(config.store, "a", 0o600));
+  const store = new SqliteStore(config.store);
+  const { connectionId, url, auth, agentId } = config;
+  const connection: AssistantConnection = await openOpenClaw({ connectionId, store, url, auth, device: await deviceOf(store, connectionId), ...(agentId === undefined ? {} : { agentId }) });
+  const client = serveConnection(connection);
+  const link = client.attach((frame) => void process.stdout.write(`${frame}\n`));
+
+  let stopping: Promise<void> | undefined;
+  const stop = (): Promise<void> =>
+    (stopping ??= (async () => {
+      client.close();
+      await connection.close();
+      await store.close();
+      process.exit(0);
+    })());
+  process.stdout.on("error", () => void stop());
+  process.once("SIGTERM", () => void stop());
+  process.once("SIGINT", () => void stop());
+  for (let line = await lines.next(); line.done !== true; line = await lines.next()) link.receive(line.value);
+  await stop();
+}
+
+/** The key the Gateway pairs with. A new one would need the owner's approval again, so it is kept. */
+async function deviceOf(store: SqliteStore, connectionId: string): Promise<DeviceIdentity> {
+  const scope = `device:${connectionId}`;
+  const known = await store.transaction(scope, (tx) => tx.get("identity"));
+  if (known !== undefined) return known as DeviceIdentity;
+  const device = await createDeviceIdentity();
+  await store.transaction(scope, (tx) => tx.put("identity", device));
+  return device;
+}
+
+function parseConfig(line: string): ClientConfig {
+  let value: Partial<ClientConfig> | null;
+  try {
+    value = JSON.parse(line) as Partial<ClientConfig> | null;
+  } catch {
+    // Without the text, which may hold the secret.
+    throw new Error("The first line on stdin must be the configuration, as JSON.");
+  }
+  const text = (field: unknown): boolean => typeof field === "string" && field !== "";
+  if (value === null || typeof value !== "object") throw new Error("The configuration must be an object.");
+  if (value.adapter !== "openclaw") throw new Error('The configuration needs a known "adapter": openclaw.');
+  for (const name of ["connectionId", "store", "url"] as const) if (!text(value[name])) throw new Error(`The configuration needs "${name}".`);
+  if (!URL.canParse(value.url!) || !/^wss?:$/.test(new URL(value.url!).protocol)) throw new Error('"url" must be a ws: or wss: address.');
+  if (!text(value.auth?.token) && !text(value.auth?.password)) throw new Error('The configuration needs "auth" with a token or a password.');
+  if (value.agentId !== undefined && !text(value.agentId)) throw new Error('"agentId" must be text.');
+  return value as ClientConfig;
+}
+
+if (import.meta.main) {
+  runClient().catch((error: unknown) => {
+    process.stderr.write(`aai-client: ${error instanceof Error ? error.message : "failed"}\n`);
+    process.exit(1);
+  });
+}
