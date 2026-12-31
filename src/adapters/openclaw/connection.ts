@@ -151,7 +151,11 @@ class OpenClawConnection implements AssistantConnection {
     const native = await this.#journal.write(async (tx) => {
       const turn = await tx.requireTurn(turnId);
       if (isFinal(turn.state)) return "already_finished" as const;
-      if (turn.native?.submitted === true) return turn.native;
+      if (turn.native?.submitted === true) {
+        turn.native.stopping = true;
+        await tx.save(turn);
+        return turn.native;
+      }
       await tx.setState(turn, "cancelled");
       return "withdrawn" as const;
     });
@@ -245,7 +249,7 @@ class OpenClawConnection implements AssistantConnection {
     const proceed = await this.#journal.write(async (tx) => {
       const current = await tx.requireTurn(turnId);
       if (isFinal(current.state)) return false;
-      current.native = { ...native, submitted: true };
+      current.native = { ...current.native!, submitted: true };
       await tx.save(current);
       return true;
     });
@@ -352,9 +356,18 @@ class OpenClawConnection implements AssistantConnection {
         await this.#end(turnId, "completed", answer);
         break;
       }
-      case "aborted":
+      case "aborted": {
+        const { native } = await this.#journal.write((tx) => tx.requireTurn(turnId));
+        if (native?.stopping !== true) {
+          // Not stopped from here. A Gateway that restarts says this too, and
+          // then goes on with the work: the history tells what became of it.
+          this.#settled.delete(turnId);
+          this.#retryLater();
+          return;
+        }
         await this.#end(turnId, "cancelled", (text ?? run.text) || undefined);
         break;
+      }
       case "error": {
         const message = typeof payload.errorMessage === "string" ? payload.errorMessage : "The reply failed.";
         await this.#end(turnId, "failed", (text ?? run.text) || undefined, `OpenClaw: ${message}`);

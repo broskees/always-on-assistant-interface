@@ -64,6 +64,23 @@ describe("OpenClaw", { concurrency: true }, () => {
     await collect(connection, state("completed", "turn-2"));
   });
 
+  it("does not call a turn cancelled that nobody here stopped, and still takes its answer", async (t) => {
+    const { gateway, connection } = await setup(t);
+    await connection.send(message(1));
+    const run = await gateway.nextRun();
+    await collect(connection, state("accepted"));
+    // As at the start of a normal restart.
+    gateway.abort(run);
+    const before = await collect(connection, state("uncertain"));
+    assert.equal(before.some(state("cancelled")), false);
+    await gateway.stop();
+    await gateway.listen();
+    while ((await connection.describe()).reachability !== "reachable") await new Promise((resolve) => setImmediate(resolve));
+    gateway.resume(run, "Continued answer");
+    const events = await collect(connection, state("completed"));
+    assert.deepEqual(events.flatMap((event) => (event.type === "message.final" ? [event.text] : [])), ["Continued answer"]);
+  });
+
   it("takes the answer of a turn that a restarted Gateway continued under a new run id", async (t) => {
     const { gateway, connection } = await setup(t);
     await connection.send(message(1));

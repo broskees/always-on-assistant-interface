@@ -77,6 +77,13 @@ export class FakeGateway {
     this.#broadcast({ runId: "resumed-run", sessionKey: run.sessionKey, seq: 2, state: "final", message: assistant(text) });
   }
 
+  /** What a Gateway says of a running reply when it shuts down, or when someone stops it there. */
+  abort(run: Run): void {
+    run.state = "done";
+    run.interrupted = true;
+    this.#broadcast({ runId: run.runId, sessionKey: run.sessionKey, seq: 2, state: "aborted" });
+  }
+
   fail(run: Run, errorMessage: string): void {
     run.state = "done";
     this.#broadcast({ runId: run.runId, sessionKey: run.sessionKey, seq: 2, state: "error", errorMessage });
