@@ -109,7 +109,7 @@ const response = await handle(request, { routeId });
 | Inbox and MCP endpoint | Tested with the official MCP client. No hosted assistant (ChatGPT Dots, Grok Bot, Claude Duet, Meta Muse) has been connected yet. |
 | Waking | The three ways are tested with simulated receivers, not yet with a real Dot, Grok or Muse. |
 | Link (`aai/client`, `aai/server`) | Every conformance scenario passes over a link that keeps dropping, with the inbox, a real OpenClaw Gateway and a real Hermes. Not yet used in an app. |
-| `aai-client` and the Python half | Tested together over a failing relay, and the standalone macOS build against a real OpenClaw Gateway. CI runs the standalone build on every system it is made for. |
+| `aai-client` and the Python half | Tested together over a failing relay, and the standalone macOS build against a real OpenClaw Gateway. CI runs the standalone build on every system it is made for, except Apple silicon, which is tested by hand before a release. |
 | OpenClaw | Tested against a real Gateway, version 2026.12.24, with a stub model. See [docs/openclaw.md](docs/openclaw.md). |
 | Hermes | Tested against a real Hermes, version 1.1.2, with a stub model, including approvals and questions. See [docs/hermes.md](docs/hermes.md). |
 | Proactive messages, attachments | Not started. |
@@ -129,6 +129,14 @@ HERMES_BIN=/path/to/hermes node --run test:hermes
 The JSON Schemas in `spec/v1` are the source of truth. Edit them, then run
 `node --run codegen`. A new adapter must pass every scenario in
 `aai/conformance`.
+
+CI does not test the Apple silicon build. Before a release, run this on such a Mac:
+
+```bash
+bun scripts/build-binary.ts darwin-arm64
+AAI_CLIENT=build/aai-client-darwin-arm64 node --test test/client-program.test.ts
+AAI_CLIENT=build/aai-client-darwin-arm64 node --run test:python
+```
 
 To release, set the version in `package.json` and `clients/python/pyproject.toml`,
 then push an annotated tag `v<version>`. The workflow attaches `aai-client` for
