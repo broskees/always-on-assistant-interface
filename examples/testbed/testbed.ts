@@ -29,7 +29,7 @@ export interface TestbedOptions {
   log?(what: string, detail?: object): void;
 }
 
-const LIMITS = { pickupMs: 10 * 60_000, workMs: 5 * 60_000 };
+const LIMITS = { pickupMs: 25 * 60_000, workMs: 5 * 60_000 };
 const PAGE = new URL("page.html", import.meta.url);
 
 export async function startTestbed(options: TestbedOptions) {
@@ -110,7 +110,7 @@ export async function startTestbed(options: TestbedOptions) {
     if (response !== undefined) return response;
     const [, id, what, secret] = new URL(request.url).pathname.split("/");
     const assistant = assistants.get(id as Id);
-    if (what === "check" && assistant?.checks !== undefined && assistant.inbox !== undefined && secret === assistant.checkSecret) {
+    if (what === "check" && id === "muse" && assistant?.checks !== undefined && assistant.inbox !== undefined && secret === assistant.checkSecret) {
       return Response.json(await assistant.checks.check(assistant.inbox), { headers: { "cache-control": "no-store" } });
     }
     if (what !== "mcp" || assistant?.mcp === undefined || signIn === undefined) return new Response("Not found", { status: 404 });

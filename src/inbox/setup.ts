@@ -10,7 +10,7 @@ export interface SetupState {
   wake: "mcp_events" | "webhook" | "check" | "manual";
   /** Whether that way works now. Ignored for `manual`, which needs nothing. */
   ready: boolean;
-  /** For `check`: the address that answers `{ pending }`. */
+  /** For `check`: the address that answers `{ pending }`. Leave out when the assistant watches the tool `list_waiting`. */
   checkUrl?: string;
   /** A request waits that the assistant should take in this conversation. */
   requestWaiting?: boolean;
@@ -35,7 +35,12 @@ export function setupStep({ wake, ready, checkUrl, requestWaiting = false }: Set
         instructions: `Create a routine that starts only from a webhook, never on a schedule, with this instruction: ${PICKUP_PROMPT} Then ask the user to open the routine, copy the URL and the key from its webhook section, and enter both in the app that this inbox belongs to. The key is a secret: tell the user not to paste it in a chat.`,
       };
     case "check":
-      if (checkUrl === undefined) throw new Error("The check needs its address.");
+      if (checkUrl === undefined) {
+        return {
+          status: "incomplete",
+          instructions: `${take === "" ? "" : `First:${take} Then: `}Create a routine that watches this connected app: every minute, or as often as you are allowed, it calls the tool list_waiting, and it starts a run only when an item with a new id appears, with this instruction: ${PICKUP_PROMPT} If you made an earlier routine for this inbox, replace it. If you cannot watch this app, do not make a scheduled routine instead: tell the user that you cannot, and why. ${SAY}`,
+        };
+      }
       return {
         status: "incomplete",
         instructions: `If you can run a background check that does not use the model, create one: every 5 seconds read ${checkUrl} and, only when "pending" is true, start yourself to do this: ${PICKUP_PROMPT} If you cannot, leave that out. ${SAY}${take}`,

@@ -18,8 +18,7 @@ Open http://127.0.0.1:8788, choose an assistant and follow its steps there:
    testbed page.
 2. Send the assistant the message that the page gives you. A Dot also needs the
    plugin installed in its own profile first. The assistant asks the inbox what is
-   left to do, through the tool `set_up`, and does it. For Grok you also copy the
-   routine's URL and key to the page, because a key does not belong in a chat.
+   left to do, through the tool `set_up`, and does it.
 3. The first test runs by itself.
 
 For OpenClaw and Hermes there is one step: their address and key.
@@ -49,7 +48,7 @@ and so on). Nobody gets in until you press Allow.
 | Asks a question and uses the answer | It asked through the app, and the answer holds the random code it was given |
 | Can be stopped | The stop is confirmed and no late answer gets through |
 
-An assistant has 10 minutes to pick a request up. Duet, and Muse without its
+An assistant has 25 minutes to pick a request up. Duet, and Muse without its
 background check, wait for you: ask them to check their inbox when the page says
 so. A question then needs a second pickup.
 

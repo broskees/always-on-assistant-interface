@@ -30,6 +30,7 @@ The host code is the same for both: `send`, `respond`, `events`, `cancel`,
 | `aai/wake/mcp-events` | ChatGPT Dots | The assistant subscribes at the inbox, and each wake is a signed POST to it |
 | `aai/wake/webhook` | Grok Bot | A POST with a key to the webhook of a routine that the owner made |
 | `aai/wake/check` | Meta Muse (experimental) | The assistant's own background check asks every few seconds whether work waits |
+| `aai/wake/check` with `waiting` | Grok Bot, without copying a key (experimental) | The assistant watches the inbox's tool `list_waiting` every few minutes |
 | No notifier | Claude Duet, or any of them | A person asks the assistant to check its inbox. `describe()` says `manual`. |
 
 No wake says anything about the message. `PICKUP_PROMPT` in `aai/inbox` is the

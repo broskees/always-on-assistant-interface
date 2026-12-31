@@ -149,7 +149,7 @@ const detail = (assistant) => {
   parts.push(fold("More checks", ...(waiting ? [el("p", { className: "running" }, 'Waiting for you: say "Check my inbox" to the assistant.')] : []), el("div", { className: "wide" }, el("table", {}, el("tbody", {}, ...rows))), el("div", { className: "row" }, button("Run all", () => call("check", { id }), { disabled: running }))));
   const text = el("input", { placeholder: "Message", ariaLabel: "Message" });
   parts.push(fold("Messages", el("form", { onsubmit: async (event) => { event.preventDefault(); const sent = text.value; text.value = ""; if (!(await call("send", { id, text: sent }))) text.value = sent; } }, text, el("button", {}, "Send")), el("div", { id: "turns" })));
-  const change = !state.simulated && [...(fields && assistant.configured && !steps.some((each, index) => each.form && index === current(assistant)) ? [settings(assistant)] : []), ...(signedIn ? [el("div", { className: "row" }, button("End its sign-in", () => call("sign-out", { id })))] : [])];
+  const change = !state.simulated && [...(id === "grok" ? [el("p", {}, "Optional: a webhook starts the Bot at once instead of at its next check. Ask the Bot for a routine that starts from a webhook, and copy its URL and key from the Grok Bot desktop or phone app.")] : []), ...(fields && !steps.some((each, index) => each.form && index === current(assistant)) ? [settings(assistant)] : []), ...(signedIn ? [el("div", { className: "row" }, button("End its sign-in", () => call("sign-out", { id })))] : [])];
   if (change && change.length) parts.push(fold("Settings", ...change));
   return parts;
 };

@@ -70,17 +70,11 @@ export function connecting({ id, base, signedIn, configured, setUp, connection, 
   const wakes = connection?.pickup.mode === "notified" && connection.pickup.available === true;
   const first: Step = { ...add(id, `${base}/${id}/mcp`), done: signedIn };
   const say = { label: "Copy message", text: SAY };
-  const finish: Step = { title: "Let it finish the setup", done: setUp && (wakes || id === "duet" || id === "muse"), text: ["Send it this message. It does the rest itself."], copy: [say] };
+  const finish: Step = { title: "Let it finish the setup", done: setUp && (wakes || id !== "dot"), text: ["Send it this message. It does the rest itself."], copy: [say] };
   // Adding it to ChatGPT does not give it to the Dot.
   if (id === "dot") finish.text = ["Click the Dot's name at the top of its chat, then Customize, Plugins, and install AAI testbed.", "Then send it this message."];
   if (id === "dot" && setUp && !wakes) finish.text = ["It has read what to do, and has not subscribed yet. If it stopped, send the message again."];
   const steps = [first, finish];
-  if (id === "grok") {
-    // The key must not go through the chat, so this part stays with the person.
-    finish.done = setUp;
-    steps.push({ title: "Give the testbed its webhook", done: configured, text: ["Open the routine that the Bot made in the Grok Bot desktop or phone app. The website does not show the key. Copy the URL and the key from its Webhook section. Do not paste them in a chat."], form: true });
-  }
-  const starts = id === "dot" || id === "grok" || wakes;
-  steps.push(test(steps.every(({ done }) => done), answer, starts ? "The testbed woke it. Waiting for its answer…" : 'Waiting for it. If nothing happens, say "Check my inbox" to it.'));
+  steps.push(test(steps.every(({ done }) => done), answer, wakes ? "The testbed woke it. Waiting for its answer…" : 'Waiting for it. If nothing happens, say "Check my inbox" to it.'));
   return steps;
 }

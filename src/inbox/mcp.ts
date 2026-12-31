@@ -47,6 +47,12 @@ export interface McpHandlerOptions {
    * of copying instructions. Called each time; `setupStep` writes the answer.
    */
   setup?(caller: AssistantCaller): Promise<SetupStep>;
+  /**
+   * Adds the read-only tool `list_waiting`, for an assistant that watches its
+   * connected apps and starts when a new item appears. `createCheckNotifier` in
+   * `aai/wake/check` answers it.
+   */
+  waiting?(caller: AssistantCaller): Promise<{ items: { id: string }[] }>;
   serverInfo?: { name: string; version: string };
 }
 
@@ -154,6 +160,10 @@ export function createMcpHandler(port: InboxPort, options: McpHandlerOptions = {
   // The same list for every caller and every moment. Which host tools exist is
   // answered by search_tools, per turn.
   const tools = [...INBOX_TOOLS, ...(port.hasTools ? HOST_TOOLS : [])];
+  const waiting = options.waiting?.bind(options);
+  if (waiting !== undefined) {
+    tools.push(tool("list_waiting", "List what waits in the inbox, without taking it. An item with a new id means that there is something new to take with claim_next.", {}, [], true, (_port, caller) => waiting(caller)));
+  }
   if (setup !== undefined) {
     tools.push(tool("set_up", "Finish connecting this inbox. Call it when the user asks to set up the inbox, then do what the instructions say.", {}, [], false, (_port, caller) => setup(caller)));
   }

@@ -6,7 +6,7 @@ import { openHermes } from "aai/adapters/hermes";
 import { createDeviceIdentity, openOpenClaw } from "aai/adapters/openclaw";
 import type { DeviceIdentity } from "aai/adapters/openclaw";
 import { createMcpHandler, openInbox, setupStep } from "aai/inbox";
-import type { InboxConnection, McpEvents } from "aai/inbox";
+import type { InboxConnection, McpEvents, SetupState } from "aai/inbox";
 import { createCheckNotifier } from "aai/wake/check";
 import type { CheckNotifier } from "aai/wake/check";
 import { createMcpEvents } from "aai/wake/mcp-events";
@@ -22,17 +22,15 @@ interface Definition {
   kind: "inbox" | "direct";
   /** Where its sign-in returns to, if the provider documents it. */
   callback?: string;
-  /** How the inbox wakes it, as `setupStep` names it. */
-  wake?: "mcp_events" | "webhook" | "check" | "manual";
   /** What the person fills in on the page. */
   fields?: { address: string; secret: string };
 }
 
 export const DEFINITIONS: { [id in Id]: Definition } = {
-  dot: { name: "ChatGPT Dot", kind: "inbox", wake: "mcp_events", callback: "https://chatgpt.com" },
-  grok: { name: "Grok Bot", kind: "inbox", wake: "webhook", fields: { address: "Webhook URL", secret: "Webhook key" } },
-  duet: { name: "Claude Duet", kind: "inbox", wake: "manual", callback: "https://claude.ai" },
-  muse: { name: "Meta Muse", kind: "inbox", wake: "check" },
+  dot: { name: "ChatGPT Dot", kind: "inbox", callback: "https://chatgpt.com" },
+  grok: { name: "Grok Bot", kind: "inbox", fields: { address: "Webhook URL", secret: "Webhook key" } },
+  duet: { name: "Claude Duet", kind: "inbox", callback: "https://claude.ai" },
+  muse: { name: "Meta Muse", kind: "inbox" },
   openclaw: { name: "OpenClaw", kind: "direct", fields: { address: "Gateway address, such as ws://127.0.0.1:18789", secret: "Gateway token" } },
   hermes: { name: "Hermes", kind: "direct", fields: { address: "API server address, such as http://localhost:8642", secret: "API_SERVER_KEY" } },
 };
@@ -128,7 +126,7 @@ export class Assistant {
 
   async close(): Promise<void> {
     await this.connection?.close();
-    this.connection = this.inbox = this.mcp = undefined;
+    this.connection = this.inbox = this.mcp = this.checks = undefined;
   }
 
   /** The first event of a turn that matches, or undefined after `ms`. */
@@ -158,7 +156,11 @@ export class Assistant {
       // An hour, so that a test shows whether the Dot renews by itself.
       notifier = events = createMcpEvents({ connectionId: id, store, post, maxTtlMs: 3_600_000, onSubscribed: () => void this.inbox?.notifyPending() });
     } else if (id === "muse") notifier = this.checks = createCheckNotifier({ connectionId: id, store });
-    else if (id === "grok" && address !== undefined && secret !== undefined) notifier = createWebhookNotifier({ url: address, key: secret, post });
+    else if (id === "grok") {
+      // It watches the inbox by itself. The webhook is quicker, but its key must be copied from the Grok Bot app.
+      if (address !== undefined && secret !== undefined) notifier = createWebhookNotifier({ url: address, key: secret, post });
+      else notifier = this.checks = createCheckNotifier({ connectionId: id, store, staleMs: 25 * 60_000 });
+    }
     const inbox = await openInbox({
       connectionId: id,
       store,
@@ -175,14 +177,15 @@ export class Assistant {
     });
     this.mcp = createMcpHandler(inbox.port, {
       ...(events === undefined ? {} : { events }),
+      ...(id === "grok" && this.checks !== undefined ? { waiting: () => this.checks!.waiting(inbox) } : {}),
       serverInfo: { name: "AAI testbed", version: "0.1.0" },
       setup: async () => {
         await this.markSetUp(true);
-        const wake = this.definition.wake!;
+        const wake = (notifier?.strategy ?? "manual") as SetupState["wake"];
         const ready = await this.wakes();
         // One that is not started by the testbed takes the first test in this conversation.
         if (wake === "manual" || (wake === "check" && !ready)) await this.#options.firstTest(id);
-        return setupStep({ wake, ready, checkUrl: this.checkUrl, requestWaiting: !ready && (await inbox.hasWork()) });
+        return setupStep({ wake, ready, ...(id === "muse" ? { checkUrl: this.checkUrl } : {}), requestWaiting: !ready && (await inbox.hasWork()) });
       },
     });
     return inbox;
