@@ -8,6 +8,7 @@ export * from "./generated/common.ts";
 export * from "./generated/connection.ts";
 export * from "./generated/errors.ts";
 export * from "./generated/events.ts";
+export * from "./generated/link.ts";
 export * from "./generated/request.ts";
 export * from "./generated/tools.ts";
 export * from "./generated/turn.ts";

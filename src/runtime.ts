@@ -20,10 +20,10 @@ export interface AssistantConnection {
   respond(response: InputResponse): Promise<ResponseReceipt>;
   /**
    * Stored events after `after` (from the start when omitted), then live ones,
-   * until `close()`. Delivery is at least once across restarts: save the cursor
+   * until `close()` or until `signal` aborts. Delivery is at least once across restarts: save the cursor
    * together with whatever you derive from the event.
    */
-  events(after?: string): AsyncIterable<AssistantEvent>;
+  events(after?: string, signal?: AbortSignal): AsyncIterable<AssistantEvent>;
   /** Stops one turn and says what was really stopped. */
   cancel(turnId: string): Promise<StopReceipt>;
   /** Ends the relationship for good: cancels open turns and refuses the assistant from now on. */

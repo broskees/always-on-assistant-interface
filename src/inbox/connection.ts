@@ -220,8 +220,8 @@ class Inbox implements InboxConnection, InboxPort {
     return { requestId, duplicate };
   }
 
-  events(after?: string) {
-    return this.#journal.events(after, async () => {
+  events(after?: string, signal?: AbortSignal) {
+    return this.#journal.events(after, signal, async () => {
       if (await this.#journal.write((tx) => this.#expire(tx))) this.#notifyInBackground();
     });
   }

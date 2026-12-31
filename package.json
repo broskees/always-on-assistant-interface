@@ -25,6 +25,16 @@
       "types": "./dist/inbox/index.d.ts",
       "default": "./dist/inbox/index.js"
     },
+    "./client": {
+      "development": "./src/link/client.ts",
+      "types": "./dist/link/client.d.ts",
+      "default": "./dist/link/client.js"
+    },
+    "./server": {
+      "development": "./src/link/server.ts",
+      "types": "./dist/link/server.d.ts",
+      "default": "./dist/link/server.js"
+    },
     "./wake/mcp-events": {
       "development": "./src/wake/mcp-events.ts",
       "types": "./dist/wake/mcp-events.d.ts",
