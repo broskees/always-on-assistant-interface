@@ -78,7 +78,7 @@ export function connecting({ id, base, signedIn, configured, setUp, connection, 
   if (id === "grok") {
     // The key must not go through the chat, so this part stays with the person.
     finish.done = setUp;
-    steps.push({ title: "Give the testbed its webhook", done: configured, text: ["Open the routine that the Bot made, and copy the URL and the key from its Webhook section. Do not paste them in a chat."], form: true });
+    steps.push({ title: "Give the testbed its webhook", done: configured, text: ["Open the routine that the Bot made in the Grok Bot desktop or phone app. The website does not show the key. Copy the URL and the key from its Webhook section. Do not paste them in a chat."], form: true });
   }
   const starts = id === "dot" || id === "grok" || wakes;
   steps.push(test(steps.every(({ done }) => done), answer, starts ? "The testbed woke it. Waiting for its answer…" : 'Waiting for it. If nothing happens, say "Check my inbox" to it.'));
