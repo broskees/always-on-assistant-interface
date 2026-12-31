@@ -1,11 +1,11 @@
-// The six assistants of the testbed: how each is reached, and how to set it up.
+// The six assistants of the testbed: how each is reached.
 
 import { randomBytes } from "node:crypto";
 import type { AssistantConnection, AssistantEvent, Notifier, Store } from "aai";
 import { openHermes } from "aai/adapters/hermes";
 import { createDeviceIdentity, openOpenClaw } from "aai/adapters/openclaw";
 import type { DeviceIdentity } from "aai/adapters/openclaw";
-import { PICKUP_PROMPT, createMcpHandler, openInbox } from "aai/inbox";
+import { createMcpHandler, openInbox, setupStep } from "aai/inbox";
 import type { InboxConnection, McpEvents } from "aai/inbox";
 import { createCheckNotifier } from "aai/wake/check";
 import type { CheckNotifier } from "aai/wake/check";
@@ -22,61 +22,19 @@ interface Definition {
   kind: "inbox" | "direct";
   /** Where its sign-in returns to, if the provider documents it. */
   callback?: string;
+  /** How the inbox wakes it, as `setupStep` names it. */
+  wake?: "mcp_events" | "webhook" | "check" | "manual";
   /** What the person fills in on the page. */
   fields?: { address: string; secret: string };
-  steps(mcp: string, check: string): string[];
 }
 
 export const DEFINITIONS: { [id in Id]: Definition } = {
-  dot: {
-    name: "ChatGPT Dot",
-    kind: "inbox",
-    callback: "https://chatgpt.com",
-    steps: (mcp) => [
-      `In ChatGPT, add a custom MCP server with the address ${mcp} and OAuth sign-in. Enter the passcode.`,
-      `Tell the Dot: Subscribe to inbox.changed on that server, and renew the subscription before it ends. Whenever the event arrives, do this: ${PICKUP_PROMPT}`,
-    ],
-  },
-  grok: {
-    name: "Grok Bot",
-    kind: "inbox",
-    fields: { address: "Webhook URL", secret: "Webhook key" },
-    steps: (mcp) => [
-      `Add a custom MCP plugin to the Bot with the address ${mcp} and OAuth sign-in. Enter the passcode.`,
-      `Ask the Bot for a routine that starts only from a webhook, with this instruction: ${PICKUP_PROMPT}`,
-      "Open the routine, copy the URL and the key from its Webhook section, and enter them here. Do not paste them in a chat.",
-    ],
-  },
-  duet: {
-    name: "Claude Duet",
-    kind: "inbox",
-    callback: "https://claude.ai",
-    steps: (mcp) => [
-      `On claude.ai, add a custom connector with the address ${mcp}. Enter the passcode. The address must use the normal https port.`,
-      `Nothing can wake Duet from outside. After each message, open https://claude.ai/duet and paste: ${PICKUP_PROMPT}`,
-    ],
-  },
-  muse: {
-    name: "Meta Muse",
-    kind: "inbox",
-    steps: (mcp, check) => [
-      `In Muse, open Settings, Connectors, Add custom connector. Use the address ${mcp} and OAuth. Enter the passcode.`,
-      `After each message, paste in Muse: ${PICKUP_PROMPT}`,
-      `Experimental, to avoid pasting: ask Muse for a background check every 5 seconds that reads ${check} without using the model, and only when "pending" is true does this: ${PICKUP_PROMPT}`,
-    ],
-  },
-  openclaw: {
-    name: "OpenClaw",
-    kind: "direct",
-    fields: { address: "Gateway address (ws://127.0.0.1:18789)", secret: "Gateway token" },
-    steps: () => ["Enter the address and token of the Gateway.", "If the page then shows a command to approve this device, run it where OpenClaw runs."],
-  },
-  hermes: {
-    name: "Hermes",
-    kind: "direct",
-    fields: { address: "API server address (http://localhost:8642)", secret: "API_SERVER_KEY" },
-    steps: () => ["In ~/.hermes/.env set API_SERVER_ENABLED=true and API_SERVER_KEY, and restart the Hermes gateway.", "Enter the address and the key here.", "For the question check, add clarify to platform_toolsets.api_server in ~/.hermes/config.yaml."],
-  },
+  dot: { name: "ChatGPT Dot", kind: "inbox", wake: "mcp_events", callback: "https://chatgpt.com" },
+  grok: { name: "Grok Bot", kind: "inbox", wake: "webhook", fields: { address: "Webhook URL", secret: "Webhook key" } },
+  duet: { name: "Claude Duet", kind: "inbox", wake: "manual", callback: "https://claude.ai" },
+  muse: { name: "Meta Muse", kind: "inbox", wake: "check" },
+  openclaw: { name: "OpenClaw", kind: "direct", fields: { address: "Gateway address, such as ws://127.0.0.1:18789", secret: "Gateway token" } },
+  hermes: { name: "Hermes", kind: "direct", fields: { address: "API server address, such as http://localhost:8642", secret: "API_SERVER_KEY" } },
 };
 
 type Settings = { address?: string; secret?: string };
@@ -87,6 +45,8 @@ export interface AssistantOptions {
   /** The public address, or undefined when only direct assistants can be used. */
   base: string | undefined;
   post: WebhookPost;
+  /** Sends the first test, unless it passed already. Resolves once the message is in the inbox. */
+  firstTest(id: Id): Promise<void>;
   log(what: string, detail?: object): void;
 }
 
@@ -109,6 +69,8 @@ export class Assistant {
   checks: CheckNotifier | undefined;
   checkSecret = "";
   configured = false;
+  /** The assistant asked how to finish connecting. */
+  setUp = false;
 
   constructor(options: AssistantOptions) {
     this.id = options.id;
@@ -116,9 +78,20 @@ export class Assistant {
     this.#options = options;
   }
 
-  get steps(): string[] {
-    const { base } = this.#options;
-    return this.definition.steps(`${base}/${this.id}/mcp`, `${base}/${this.id}/check/${this.checkSecret}`);
+  /** Where its own background check asks. */
+  get checkUrl(): string {
+    return `${this.#options.base}/${this.id}/check/${this.checkSecret}`;
+  }
+
+  /** Whether the testbed can start it now. */
+  async wakes(): Promise<boolean> {
+    const pickup = (await this.connection?.describe())?.pickup;
+    return pickup !== undefined && pickup.mode === "notified" && pickup.available === true;
+  }
+
+  async markSetUp(value: boolean): Promise<void> {
+    this.setUp = value;
+    await this.#options.store.transaction("settings", (tx) => tx.put(`set-up/${this.id}`, value));
   }
 
   async open(): Promise<void> {
@@ -127,6 +100,7 @@ export class Assistant {
       const secret = ((await tx.get(`check/${id}`)) as string | undefined) ?? randomBytes(18).toString("base64url");
       await tx.put(`check/${id}`, secret);
       this.checkSecret = secret;
+      this.setUp = (await tx.get(`set-up/${id}`)) === true;
       return ((await tx.get(id)) ?? {}) as Settings;
     });
     const { address, secret } = settings;
@@ -199,7 +173,18 @@ export class Assistant {
         },
       },
     });
-    this.mcp = createMcpHandler(inbox.port, { ...(events === undefined ? {} : { events }), serverInfo: { name: "AAI testbed", version: "0.1.0" } });
+    this.mcp = createMcpHandler(inbox.port, {
+      ...(events === undefined ? {} : { events }),
+      serverInfo: { name: "AAI testbed", version: "0.1.0" },
+      setup: async () => {
+        await this.markSetUp(true);
+        const wake = this.definition.wake!;
+        const ready = await this.wakes();
+        // One that is not started by the testbed takes the first test in this conversation.
+        if (wake === "manual" || (wake === "check" && !ready)) await this.#options.firstTest(id);
+        return setupStep({ wake, ready, checkUrl: this.checkUrl, requestWaiting: !ready && (await inbox.hasWork()) });
+      },
+    });
     return inbox;
   }
 

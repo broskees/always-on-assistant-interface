@@ -6,13 +6,18 @@
 <style>
   :root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 18%, transparent); --soft: color-mix(in srgb, currentColor 65%, transparent); --good: #1a7f37; --bad: #cf222e; --wait: #9a6700; }
   @media (prefers-color-scheme: dark) { :root { --good: #3fb950; --bad: #ff7b72; --wait: #d29922; } }
-  body { font: 15px/1.45 system-ui; max-width: 70rem; margin: 0 auto; padding: 1.5rem; }
+  body { font: 15px/1.45 system-ui; max-width: 46rem; margin: 0 auto; padding: 1.5rem; }
   h1 { font-size: 1.4rem; margin: 0 0 .25rem; } h2 { font-size: 1.15rem; margin: 2rem 0 .5rem; } h3 { font-size: 1rem; margin: 1.25rem 0 .4rem; }
   p { margin: .3rem 0; } .soft { color: var(--soft); } .wide { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; } th { font-weight: 600; }
-  tr.chosen { background: color-mix(in srgb, currentColor 6%, transparent); }
   button, input { font: inherit; padding: .35rem .7rem; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; } button { cursor: pointer; } button:disabled { opacity: .5; cursor: default; }
-  button.name { border: 0; padding: 0; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  button.main, a.main { background: #0969da; border-color: #0969da; color: #fff; }
+  a.main { display: inline-block; padding: .35rem .7rem; border-radius: 6px; text-decoration: none; }
+  nav { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; } nav button { text-align: left; min-width: 9rem; } nav button[aria-pressed=true] { border-color: #0969da; box-shadow: 0 0 0 1px #0969da; }
+  .ask { border: 2px solid #0969da; border-radius: 8px; padding: .8rem 1rem; margin: 1rem 0; } .ask strong.code { font-size: 1.5rem; letter-spacing: .15em; }
+  ol.steps { list-style: none; padding: 0; } ol.steps > li { display: flex; gap: .8rem; margin: 0; padding: .8rem 0; border-bottom: 1px solid var(--line); } ol.steps > li > div { flex: 1; min-width: 0; }
+  .mark { flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font-size: .85rem; } .mark.done { background: var(--good); border-color: var(--good); color: #fff; } .mark.now { border-color: #0969da; border-width: 2px; }
+  .later { color: var(--soft); } details { margin: 1rem 0; } summary { cursor: pointer; font-weight: 600; }
   form, .row { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; } form input { flex: 1 1 14rem; }
   .passed { color: var(--good); } .failed { color: var(--bad); } .running { color: var(--wait); }
   ol { padding-left: 1.3rem; } li { margin: .3rem 0; overflow-wrap: anywhere; } pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: 13px/1.5 ui-monospace, monospace; }
@@ -21,13 +26,16 @@
 <h1>AAI testbed</h1>
 <p id="mode" class="soft">Loading…</p>
 <p id="problem" role="alert"></p>
-<div class="wide"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div>
+<div id="asks" aria-live="polite"></div>
+<nav id="assistants" aria-label="Assistants"></nav>
 <main id="detail"></main>
 <script>
 const $ = (id) => document.getElementById(id);
 /** Text is always set as text, because it comes from assistants. */
 const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
-let state, chosen = location.hash.slice(1) || "dot", drawn = "";
+let state, chosen = location.hash.slice(1) || "dot", drawn = "", asked = "";
+/** Which parts are unfolded, kept while the page draws itself again. */
+const open = new Set();
 
 const call = async (action, body) => {
   $("problem").textContent = "";
@@ -39,13 +47,34 @@ const call = async (action, body) => {
 const button = (label, run, props = {}) => el("button", { type: "button", onclick: run, ...props }, label);
 const seconds = (ms) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
 
-const reach = ({ configured, connection, kind, signedIn }) => {
-  if (!connection) return configured ? "Needs a public address" : "Not set up";
-  if (kind === "direct") return { reachable: "Connected", unknown: "Connecting…", unreachable: connection.reason, revoked: "Ended" }[connection.reachability];
-  const { mode, strategy, available } = connection.pickup;
-  const wake = mode === "manual" ? "you start pickup" : available ? `wakes by ${strategy}` : `wake by ${strategy} not ready`;
-  return `${signedIn ? "Signed in" : "Not signed in"}, ${wake}`;
+/** Copies without the clipboard interface too, which browsers offer only on https and on this machine. */
+const copy = (label, text, props = {}) => button(label, async ({ currentTarget }) => {
+  let copied = await navigator.clipboard?.writeText(text).then(() => true, () => false) ?? false;
+  if (!copied) {
+    const area = el("textarea", { value: text });
+    document.body.append(area);
+    area.select();
+    copied = document.execCommand("copy");
+    area.remove();
+  }
+  currentTarget.textContent = copied ? "Copied" : "Copy it by hand";
+  setTimeout(() => (currentTarget.textContent = label), 1500);
+}, props);
+
+const current = ({ steps }) => steps.findIndex(({ done }) => !done);
+const status = (assistant) => {
+  const at = current(assistant);
+  if (at === -1) return "Connected";
+  return assistant.steps.some(({ done }) => done) ? `Step ${at + 1} of ${assistant.steps.length}` : "Not connected";
 };
+
+/** How the finished connection starts work. */
+const starts = ({ kind, connection }) => {
+  if (kind === "direct") return "Messages go straight to it.";
+  return connection.pickup.mode === "notified" && connection.pickup.available ? "It starts by itself when a message arrives." : 'Nothing starts it yet: after each message, say "Check my inbox" to it.';
+};
+
+const fold = (name, ...children) => el("details", { open: open.has(name), ontoggle: ({ currentTarget }) => (currentTarget.open ? open.add(name) : open.delete(name)) }, el("summary", {}, name), ...children);
 
 const outcome = (result) => {
   if (!result) return el("span", { className: "soft" }, "–");
@@ -86,31 +115,60 @@ const turns = (assistant) => {
   });
 };
 
-const detail = (assistant) => {
-  const { id, name, fields, steps, connection, results, running } = assistant;
-  const parts = [el("h2", {}, name), el("p", { className: "soft" }, reach(assistant))];
-  if (!state.simulated) {
-    parts.push(el("h3", {}, "Set up"), el("ol", {}, ...steps.map((step) => el("li", {}, step))));
-    if (fields) {
-      const address = el("input", { placeholder: fields.address, ariaLabel: fields.address }), secret = el("input", { placeholder: fields.secret, ariaLabel: fields.secret, type: "password", autocomplete: "off" });
-      parts.push(el("form", { onsubmit: async (event) => { event.preventDefault(); if (await call("setup", { id, address: address.value, secret: secret.value })) { drawn = ""; await refresh(); } } }, address, secret, el("button", {}, assistant.configured ? "Replace" : "Save")));
-    }
-    if (assistant.signedIn) parts.push(el("div", { className: "row" }, button("End its sign-in", () => call("sign-out", { id }))));
+const settings = ({ id, fields, configured }) => {
+  const address = el("input", { placeholder: fields.address, ariaLabel: fields.address }), secret = el("input", { placeholder: fields.secret, ariaLabel: fields.secret, type: "password", autocomplete: "off" });
+  return el("form", { onsubmit: async (event) => { event.preventDefault(); if (await call("setup", { id, address: address.value, secret: secret.value })) { drawn = ""; await refresh(); } } }, address, secret, el("button", { className: configured ? "" : "main" }, configured ? "Replace" : "Connect"));
+};
+
+const step = (assistant, { title, done, text, link, copy: copies = [], form, retry }, index) => {
+  const at = current(assistant), now = index === at;
+  const body = el("div", {}, el("strong", { className: done || now ? "" : "later" }, title));
+  if (now) {
+    body.append(...text.map((line) => el("p", {}, line)));
+    const row = el("div", { className: "row" });
+    // The first button is the one to press first.
+    copies.forEach(({ label, text }, nth) => row.append(copy(label, text, { className: nth === 0 ? "main" : "" })));
+    if (link) row.append(el("a", { className: "main", href: link.url, target: "_blank", rel: "noreferrer" }, link.label));
+    if (retry) row.append(button("Test again", () => call("check", { id: assistant.id, check: "answer" }), { className: "main", disabled: assistant.running }));
+    if (row.childNodes.length) body.append(row);
+    for (const { text } of copies) body.append(el("pre", { className: "soft" }, text));
+    if (form) body.append(settings(assistant));
   }
-  if (!connection) return parts;
-  parts.push(el("h3", {}, "Checks"), el("div", { className: "row" }, button("Run all", () => call("check", { id }), { disabled: running }), ...Object.entries(state.checks).map(([check, label]) => button(label, () => call("check", { id, check }), { disabled: running }))));
+  return el("li", {}, el("span", { className: `mark ${done ? "done" : now ? "now" : ""}`, ariaLabel: done ? "Done" : `Step ${index + 1}` }, done ? "✓" : String(index + 1)), body);
+};
+
+const detail = (assistant) => {
+  const { id, name, fields, steps, connection, results, running, signedIn } = assistant;
+  const parts = [el("h2", {}, `${name}: ${status(assistant).toLowerCase()}`)];
+  if (current(assistant) === -1) parts.push(el("p", {}, starts(assistant)));
+  parts.push(el("ol", { className: "steps" }, ...steps.map((each, index) => step(assistant, each, index))));
   if (state.simulated && id === "duet") parts.push(el("p", {}, "Nothing can wake Duet. "), button("Do what the person does", () => call("pick-up", { id })));
-  else if (connection.pickup.mode === "manual" && Object.values(results).some(({ status }) => status === "running")) parts.push(el("p", { className: "running" }, "Waiting for you: ask the assistant to check its inbox, as in the last step above."));
+  if (!connection || !(signedIn || assistant.kind === "direct")) return parts;
+  const waiting = connection.pickup.mode === "manual" && Object.values(results).some(({ status }) => status === "running");
+  const rows = Object.entries(state.checks).map(([check, label]) => el("tr", {}, el("td", {}, label), el("td", {}, outcome(results[check])), el("td", {}, button("Run", () => call("check", { id, check }), { disabled: running, ariaLabel: `Run: ${label}` }))));
+  parts.push(fold("More checks", ...(waiting ? [el("p", { className: "running" }, 'Waiting for you: say "Check my inbox" to the assistant.')] : []), el("div", { className: "wide" }, el("table", {}, el("tbody", {}, ...rows))), el("div", { className: "row" }, button("Run all", () => call("check", { id }), { disabled: running }))));
   const text = el("input", { placeholder: "Message", ariaLabel: "Message" });
-  parts.push(el("h3", {}, "Messages"), el("form", { onsubmit: async (event) => { event.preventDefault(); const sent = text.value; text.value = ""; if (!(await call("send", { id, text: sent }))) text.value = sent; } }, text, el("button", {}, "Send")), el("div", { id: "turns" }));
+  parts.push(fold("Messages", el("form", { onsubmit: async (event) => { event.preventDefault(); const sent = text.value; text.value = ""; if (!(await call("send", { id, text: sent }))) text.value = sent; } }, text, el("button", {}, "Send")), el("div", { id: "turns" })));
+  const change = !state.simulated && [...(fields && assistant.configured && !steps.some((each, index) => each.form && index === current(assistant)) ? [settings(assistant)] : []), ...(signedIn ? [el("div", { className: "row" }, button("End its sign-in", () => call("sign-out", { id })))] : [])];
+  if (change && change.length) parts.push(fold("Settings", ...change));
   return parts;
 };
 
 const draw = () => {
-  $("mode").textContent = state.simulated ? "Simulated: every assistant here is a stand-in. This shows that the testbed works, not that the real assistants do." : `${state.base ? `Public address ${state.base}. Passcode for signing in: ${state.passcode}` : "No public address, so only OpenClaw and Hermes can be tested."}`;
-  $("head").replaceChildren(el("tr", {}, el("th", {}, "Assistant"), ...Object.values(state.checks).map((label) => el("th", {}, label))));
-  $("rows").replaceChildren(...state.assistants.map((assistant) => el("tr", { className: assistant.id === chosen ? "chosen" : "" }, el("td", {}, button(assistant.name, () => { chosen = location.hash = assistant.id; draw(); }, { className: "name" }), el("div", { className: "soft" }, reach(assistant))), ...Object.keys(state.checks).map((check) => el("td", {}, outcome(assistant.results[check]))))));
+  $("mode").textContent = state.simulated ? "Simulated: every assistant here is a stand-in. This shows that the testbed works, not that the real assistants do." : "Choose an assistant and follow its steps. Each step ticks itself.";
+  const asks = JSON.stringify(state.signIns);
+  if (asks !== asked) {
+    asked = asks;
+    $("asks").replaceChildren(...state.signIns.map(({ id, code, name, returnsTo }) => el("div", { className: "ask" }, el("p", {}, el("strong", {}, name), " wants to connect. Allow it if its sign-in page shows this number:"), el("p", {}, el("strong", { className: "code" }, code)), el("p", { className: "soft" }, `It returns to ${returnsTo}.`), el("div", { className: "row" }, button("Allow", () => call("allow", { id, code }), { className: "main" }), button("Refuse", () => call("refuse", { id, code }))))));
+  }
   const assistant = state.assistants.find(({ id }) => id === chosen) ?? state.assistants[0];
+  const tabs = $("assistants");
+  state.assistants.forEach((each, index) => {
+    // Kept in place, so that the keyboard focus stays.
+    const tab = tabs.children[index] ?? tabs.appendChild(button("", () => { chosen = location.hash = each.id; draw(); }));
+    tab.ariaPressed = String(each.id === assistant.id);
+    tab.replaceChildren(el("strong", {}, each.name), el("div", { className: current(each) === -1 ? "passed" : "soft" }, status(each)));
+  });
   // Drawn again only when it changes, so that typing is not disturbed.
   const { events, partials, lastCheckAt, ...frame } = assistant;
   if (frame.connection) frame.connection = { ...frame.connection, pickup: { ...frame.connection.pickup, lastPickupAt: undefined } };

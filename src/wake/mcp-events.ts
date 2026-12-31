@@ -33,6 +33,8 @@ export interface McpEventsOptions {
 
 /** Pass it as the inbox's `notifier` and as the MCP handler's `events`. */
 export interface McpEventsNotifier extends Notifier, McpEvents {
+  /** Whether a subscription can be used now. */
+  available(): Promise<boolean>;
   /** Subscriptions that can be used now. */
   subscriptions(): Promise<{ id: string; routeId?: string; expiresAt: string }[]>;
 }

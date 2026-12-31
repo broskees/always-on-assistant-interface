@@ -35,6 +35,18 @@ The host code is the same for both: `send`, `respond`, `events`, `cancel`,
 No wake says anything about the message. `PICKUP_PROMPT` in `aai/inbox` is the
 instruction to put in a routine, or for a person to paste.
 
+So that nobody has to copy instructions, give `createMcpHandler` a `setup`
+function. The assistant then has a tool `set_up`: the user says "set up my inbox",
+and the assistant subscribes, makes its routine or its check itself. `setupStep`
+writes what the tool answers:
+
+```ts
+const handle = createMcpHandler(inbox.port, {
+  events,
+  setup: async () => setupStep({ wake: "mcp_events", ready: await events.available() }),
+});
+```
+
 ## When the app cannot reach the assistant
 
 An OpenClaw or Hermes on a laptop or a home server is often out of the app's reach. Then

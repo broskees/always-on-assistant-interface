@@ -32,11 +32,25 @@ export interface McpEvents {
   unsubscribe(caller: AssistantCaller, params: { [key: string]: unknown }): Promise<object>;
 }
 
+/** What is left for the assistant to do before the inbox works. */
+export interface SetupStep {
+  status: "ready" | "incomplete";
+  /** Written to the assistant, which follows it. */
+  instructions: string;
+}
+
 export interface McpHandlerOptions {
   /** Lets the assistant subscribe to be woken. */
   events?: McpEvents;
+  /**
+   * Adds the tool `set_up`, so that the user can say "set up my inbox" instead
+   * of copying instructions. Called each time; `setupStep` writes the answer.
+   */
+  setup?(caller: AssistantCaller): Promise<SetupStep>;
   serverInfo?: { name: string; version: string };
 }
+
+const SETUP_INSTRUCTIONS = " When the user asks to set up or finish connecting this inbox, call set_up and do what it returns.";
 
 export type McpHandler = (request: Request, caller: AssistantCaller) => Promise<Response>;
 
@@ -135,16 +149,21 @@ const HOST_TOOLS: McpTool[] = [
 export function createMcpHandler(port: InboxPort, options: McpHandlerOptions = {}): McpHandler {
   const serverInfo = options.serverInfo ?? { name: "aai-inbox", version: "0.1.0" };
   const { events } = options;
+  const setup = options.setup?.bind(options);
+  const instructions = setup === undefined ? INSTRUCTIONS : INSTRUCTIONS + SETUP_INSTRUCTIONS;
   // The same list for every caller and every moment. Which host tools exist is
   // answered by search_tools, per turn.
-  const tools = port.hasTools ? [...INBOX_TOOLS, ...HOST_TOOLS] : INBOX_TOOLS;
+  const tools = [...INBOX_TOOLS, ...(port.hasTools ? HOST_TOOLS : [])];
+  if (setup !== undefined) {
+    tools.push(tool("set_up", "Finish connecting this inbox. Call it when the user asks to set up the inbox, then do what the instructions say.", {}, [], false, (_port, caller) => setup(caller)));
+  }
 
   const dispatch = async (method: string, params: Json, caller: AssistantCaller): Promise<unknown> => {
     switch (method) {
       case "initialize": {
         const requested = params.protocolVersion;
         const protocolVersion = typeof requested === "string" && VERSIONS.includes(requested) ? requested : VERSIONS[0];
-        return { protocolVersion, capabilities: { tools: {}, ...(events === undefined ? {} : { events: {} }) }, serverInfo, instructions: INSTRUCTIONS };
+        return { protocolVersion, capabilities: { tools: {}, ...(events === undefined ? {} : { events: {} }) }, serverInfo, instructions };
       }
       case "ping":
         return {};

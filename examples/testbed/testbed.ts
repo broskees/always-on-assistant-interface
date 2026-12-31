@@ -13,6 +13,7 @@ import { CHECKS, runCheck } from "./checks.ts";
 import type { Check, Result } from "./checks.ts";
 import { createSignIn } from "./sign-in.ts";
 import { createSimulation } from "./simulated.ts";
+import { connecting } from "./steps.ts";
 
 export interface TestbedOptions {
   directory: string;
@@ -35,9 +36,6 @@ export async function startTestbed(options: TestbedOptions) {
   const { directory, simulate = false } = options;
   const log = options.log ?? (() => undefined);
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const passcodeFile = path.join(directory, "passcode");
-  if (!fs.existsSync(passcodeFile)) fs.writeFileSync(passcodeFile, randomBytes(9).toString("base64url"), { mode: 0o600 });
-  const passcode = fs.readFileSync(passcodeFile, "utf8").trim();
   const store = new SqliteStore(path.join(directory, "testbed.db"));
   const simulation = simulate ? createSimulation() : undefined;
 
@@ -46,10 +44,10 @@ export async function startTestbed(options: TestbedOptions) {
   const base = simulate ? `http://127.0.0.1:${publicServer.port}` : options.base === undefined ? undefined : new URL(options.base).origin;
   const post = simulation?.post ?? postPublic;
 
-  const assistants = new Map(IDS.map((id) => [id, new Assistant({ id, store, base, post, log })]));
+  const assistants = new Map(IDS.map((id) => [id, new Assistant({ id, store, base, post, log, firstTest: (which) => firstTest(which) })]));
   await Promise.all([...assistants.values()].map((assistant) => assistant.open()));
   const callers = Object.fromEntries(IDS.filter((id) => DEFINITIONS[id].kind === "inbox").map((id) => [id, DEFINITIONS[id]]));
-  const signIn = base === undefined ? undefined : createSignIn({ store, base, passcode, assistants: callers, log });
+  const signIn = base === undefined ? undefined : createSignIn({ store, base, assistants: callers, log });
 
   // --- results -------------------------------------------------------------------
 
@@ -57,7 +55,7 @@ export async function startTestbed(options: TestbedOptions) {
   // A check that ran when the testbed ended has no result.
   const results = new Map(Object.entries(saved).filter(([, { status }]) => status !== "running"));
   const running = new Set<Id>();
-  const check = async (id: Id, names: Check[]): Promise<void> => {
+  const check = async (id: Id, names: Check[], onSent?: () => void): Promise<void> => {
     if (running.has(id)) return;
     running.add(id);
     try {
@@ -67,7 +65,7 @@ export async function startTestbed(options: TestbedOptions) {
           await store.transaction("results", (tx) => tx.put("all", Object.fromEntries(results)));
         };
         await record({ status: "running", detail: "", at: new Date().toISOString() });
-        const result = await runCheck(assistants.get(id)!, name, options.limits ?? LIMITS).catch((error: unknown): Result => ({ status: "failed", detail: String(error instanceof Error ? error.message : error), at: new Date().toISOString() }));
+        const result = await runCheck(assistants.get(id)!, name, options.limits ?? LIMITS, onSent).catch((error: unknown): Result => ({ status: "failed", detail: String(error instanceof Error ? error.message : error), at: new Date().toISOString() }));
         await record(result);
         log("check", { assistant: id, check: name, ...result });
       }
@@ -75,6 +73,35 @@ export async function startTestbed(options: TestbedOptions) {
       running.delete(id);
     }
   };
+
+  const forget = async (id: Id): Promise<void> => {
+    for (const name of Object.keys(CHECKS)) results.delete(`${id}/${name}`);
+    await store.transaction("results", (tx) => tx.put("all", Object.fromEntries(results)));
+  };
+
+  /** Resolves once the message is sent, not when the test is over. */
+  const firstTest = async (id: Id): Promise<void> => {
+    if (running.has(id) || results.get(`${id}/answer`)?.status === "passed") return;
+    await new Promise<void>((resolve) => void check(id, ["answer"], resolve).then(resolve));
+  };
+
+  /** Tests every assistant once, as soon as the testbed can start it. */
+  const testNewcomers = async (): Promise<void> => {
+    for (const assistant of assistants.values()) {
+      const { id, definition, connection } = assistant;
+      if (connection === undefined || running.has(id) || results.has(`${id}/answer`)) continue;
+      const reachable = definition.kind === "direct" ? (await connection.describe()).reachability === "reachable" : assistant.setUp && (await assistant.wakes()) && (await signIn!.signedIn(id));
+      if (reachable) await firstTest(id);
+    }
+  };
+  let looking = false;
+  const newcomers = setInterval(() => {
+    if (looking) return;
+    looking = true;
+    void testNewcomers()
+      .catch((error: unknown) => log("first test", { message: String(error) }))
+      .finally(() => (looking = false));
+  }, 1000);
 
   // --- for the assistants ----------------------------------------------------------
 
@@ -100,20 +127,22 @@ export async function startTestbed(options: TestbedOptions) {
   const state = async (): Promise<object> => ({
     simulated: simulate,
     base,
-    passcode,
+    signIns: signIn?.waiting() ?? [],
     checks: CHECKS,
     assistants: await Promise.all(
       [...assistants.values()].map(async (assistant) => {
-        const { id, definition, connection, configured, events, partials } = assistant;
+        const { id, definition, configured, events, partials } = assistant;
+        const connection = await assistant.connection?.describe();
+        const signedIn = definition.kind === "inbox" && (await signIn?.signedIn(id)) === true;
         return {
           id,
           name: definition.name,
           kind: definition.kind,
           fields: definition.fields,
           configured,
-          steps: definition.kind === "inbox" && base === undefined ? ["Start the testbed with a public https address. See README.md."] : assistant.steps,
-          connection: await connection?.describe(),
-          signedIn: definition.kind === "inbox" ? await signIn?.signedIn(id) : undefined,
+          steps: connecting({ id, base, signedIn, configured, setUp: assistant.setUp, connection, answer: results.get(`${id}/answer`) }),
+          connection,
+          signedIn,
           lastCheckAt: await assistant.checks?.lastCheckAt(),
           results: Object.fromEntries(Object.keys(CHECKS).flatMap((name) => (results.has(`${id}/${name}`) ? [[name, results.get(`${id}/${name}`)]] : []))),
           running: running.has(id),
@@ -135,11 +164,20 @@ export async function startTestbed(options: TestbedOptions) {
     if (action === "setup") {
       const { fields } = assistant.definition;
       if (fields === undefined) throw new Error("There is nothing to enter for this assistant.");
+      if (running.has(assistant.id)) throw new Error("Wait until its test is over.");
       await assistant.configure({ address: field("address"), secret: field("secret") });
+      // Other settings need another test.
+      await forget(assistant.id);
       return {};
     }
     if (action === "sign-out") {
       await signIn?.signOut(assistant.id);
+      await assistant.markSetUp(false);
+      await forget(assistant.id);
+      return {};
+    }
+    if (action === "allow" || action === "refuse") {
+      signIn?.decide(assistant.id, field("code"), action === "allow");
       return {};
     }
     if (action === "pick-up") {
@@ -187,11 +225,12 @@ export async function startTestbed(options: TestbedOptions) {
     log,
   );
 
-  await simulation?.start(assistants, base!, passcode);
+  await simulation?.start(assistants, base!, (id, code) => signIn!.decide(id, code, true));
   return {
     page: `http://127.0.0.1:${localServer.port}`,
     base,
     async close() {
+      clearInterval(newcomers);
       await Promise.all([publicServer.close(), localServer.close()]);
       await Promise.all([...assistants.values()].map((assistant) => assistant.close()));
       await simulation?.stop();
