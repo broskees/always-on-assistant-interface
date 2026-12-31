@@ -118,6 +118,9 @@ describe("the client program", { concurrency: true }, () => {
     await remote.send({ ...message(1), text });
     assert.equal((await gateway.nextRun()).text, text);
     await remote.close();
+    // Windows does not remove the folder while the program has its store open.
+    child.stdin!.end();
+    await once(child, "exit");
   });
 
   it("says why it cannot start, without the secret", { timeout: 30_000 }, async (t) => {
