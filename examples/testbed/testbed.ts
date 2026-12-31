@@ -22,6 +22,8 @@ export interface TestbedOptions {
   simulate?: boolean;
   publicPort?: number;
   localPort?: number;
+  /** Other names the page may be opened under, for example this machine's name in a private network that forwards to it. */
+  pageHosts?: readonly string[];
   limits?: { pickupMs: number; workMs: number };
   log?(what: string, detail?: object): void;
 }
@@ -169,7 +171,7 @@ export async function startTestbed(options: TestbedOptions) {
     async (request) => {
       const { pathname, hostname } = new URL(request.url);
       // Another site cannot use this server through a name of its own, nor set the header without permission.
-      if (hostname !== "127.0.0.1" && hostname !== "localhost") return new Response("Open this page at 127.0.0.1.", { status: 403 });
+      if (!["127.0.0.1", "localhost", ...(options.pageHosts ?? [])].includes(hostname)) return new Response("Open this page at 127.0.0.1.", { status: 403 });
       if (pathname === "/" && request.method === "GET") {
         return new Response(fs.readFileSync(PAGE), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'" } });
       }

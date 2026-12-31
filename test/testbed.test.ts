@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
+import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
 import { it } from "node:test";
@@ -37,6 +38,11 @@ it("the testbed checks a stand-in for each of the six assistants", { timeout: 60
   assert.equal((await fetch(`${base}/dot/mcp`, { method: "POST", body: "{}" })).status, 401);
   assert.equal((await fetch(`${base}/muse/check/guess`)).status, 404);
   assert.equal((await fetch(`${base}/duet/register`, { method: "POST", body: JSON.stringify({ redirect_uris: ["https://elsewhere.example/callback"] }) })).status, 400);
+
+  // The page answers only to names it was given. `fetch` cannot set the host.
+  const openAs = (host: string): Promise<number | undefined> =>
+    new Promise((resolve, reject) => void http.get(page, { headers: { host } }, (response) => (response.resume(), resolve(response.statusCode))).on("error", reject));
+  assert.deepEqual([await openAs("my-mac:8788"), await openAs("elsewhere.example")], [200, 403]);
 
   for (const id of ids) assert.equal((await act("check", { id })).status, 200);
   let assistants: any[];

@@ -21,6 +21,11 @@ means setting up every assistant again. Duet accepts only the normal https port.
 Only MCP, signing in and Muse's check are served there. The page is on port 8788,
 which listens on this machine alone; do not send a tunnel to it.
 
+To open the page from another machine of yours, forward to port 8788 over a private
+network only, and name the host it is opened under:
+`AAI_TESTBED_PAGE_HOSTS=my-mac node --run testbed`. Whoever can open the page
+controls the testbed and sees the passcode.
+
 Each assistant has an address and a sign-in of its own (`/dot/mcp`, `/grok/mcp`
 and so on). The passcode is on the page.
 
