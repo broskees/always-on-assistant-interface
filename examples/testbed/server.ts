@@ -16,6 +16,7 @@ if (base !== undefined && (!URL.canParse(base) || new URL(base).protocol !== "ht
 }
 const directory = path.resolve(process.env.AAI_TESTBED_DIR ?? ".aai-testbed", simulate ? "simulated" : "real");
 const log = (what: string, detail: object = {}): void => console.log(JSON.stringify({ at: new Date().toISOString(), what, ...detail }));
-const testbed = await startTestbed({ directory, simulate, log, ...(base === undefined ? {} : { base }) });
+const pageHosts = (process.env.AAI_TESTBED_PAGE_HOSTS ?? "").split(",").filter((host) => host !== "");
+const testbed = await startTestbed({ directory, simulate, log, pageHosts, ...(base === undefined ? {} : { base }) });
 console.log(`\nOpen ${testbed.page}\n`);
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => void testbed.close().then(() => process.exit(0)));

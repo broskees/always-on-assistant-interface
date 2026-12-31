@@ -25,7 +25,7 @@ export interface Result {
 const FINAL = ["completed", "failed", "cancelled", "uncertain"];
 
 /** `pickupMs`: how long the assistant, or the person who must ask it, has to begin. `workMs`: how long it may work. */
-export async function runCheck(assistant: Assistant, check: Check, limits: { pickupMs: number; workMs: number }): Promise<Result> {
+export async function runCheck(assistant: Assistant, check: Check, limits: { pickupMs: number; workMs: number }, onSent?: () => void): Promise<Result> {
   const at = new Date().toISOString();
   const { connection } = assistant;
   if (connection === undefined) return { status: "skipped", detail: "Not set up.", at };
@@ -47,6 +47,7 @@ export async function runCheck(assistant: Assistant, check: Check, limits: { pic
   const id = randomBytes(4).toString("hex");
   const turnId = `turn-${id}`;
   await connection.send({ threadId: "testbed", turnId, messageId: `message-${id}`, text: prompts[check] });
+  onSent?.();
   const { pickupMs, workMs } = limits;
 
   const result = (status: "passed" | "failed", detail: string): Result => {

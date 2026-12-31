@@ -21,13 +21,13 @@ function think(text: string): string | undefined {
 /** An assistant at a provider, with the testbed as its connector. */
 class Caller {
   readonly #issuer: string;
-  readonly #passcode: string;
+  readonly #allow: (code: string) => void;
   #token = "";
   #busy: Promise<void> = Promise.resolve();
 
-  constructor(issuer: string, passcode: string) {
+  constructor(issuer: string, allow: (code: string) => void) {
     this.#issuer = issuer;
-    this.#passcode = passcode;
+    this.#allow = allow;
   }
 
   async signIn(callback: string): Promise<void> {
@@ -35,7 +35,11 @@ class Caller {
     const registered = (await (await post("/register", JSON.stringify({ redirect_uris: [callback] }))).json()) as { client_id: string };
     const verifier = randomBytes(32).toString("base64url");
     const challenge = createHash("sha256").update(verifier).digest("base64url");
-    const allowed = await post("/authorize", new URLSearchParams({ client_id: registered.client_id, redirect_uri: callback, response_type: "code", code_challenge: challenge, code_challenge_method: "S256", passcode: this.#passcode }));
+    const asked = await fetch(`${this.#issuer}/authorize?${new URLSearchParams({ client_id: registered.client_id, redirect_uri: callback, response_type: "code", code_challenge: challenge, code_challenge_method: "S256" })}`, { redirect: "manual" });
+    const waiting = asked.headers.get("location")!;
+    // The person reads the number and presses Allow.
+    this.#allow(/id="code"[^>]*>(\d+)</.exec(await (await fetch(waiting)).text())![1]!);
+    const allowed = await fetch(waiting, { redirect: "manual" });
     const code = new URL(allowed.headers.get("location")!).searchParams.get("code")!;
     const first = (await (await post("/token", new URLSearchParams({ grant_type: "authorization_code", code, client_id: registered.client_id, redirect_uri: callback, code_verifier: verifier }))).json()) as { refresh_token: string };
     // Renewed at once, to go through that too.
@@ -54,6 +58,15 @@ class Caller {
     const { structuredContent, isError } = await this.rpc("tools/call", { name, arguments: args });
     if (isError === true) throw new Error(structuredContent.message);
     return structuredContent;
+  }
+
+  /** What it does when the person says "set up my inbox". */
+  async setUp(): Promise<void> {
+    const { instructions } = (await this.#tool("set_up", {})) as { instructions: string };
+    if (instructions.startsWith("Subscribe to")) {
+      await this.rpc("events/subscribe", { name: "inbox.changed", delivery: { mode: "webhook", url: "https://dot.simulated/callback", secret: `whsec_${randomBytes(32).toString("base64")}` } });
+    }
+    if (instructions.includes("A request is waiting now.")) await this.pickUp();
   }
 
   /** Does what the pickup prompt says. */
@@ -89,7 +102,7 @@ class Caller {
 export interface Simulation {
   /** Carries wakes to the simulated assistants. */
   post: WebhookPost;
-  start(assistants: Map<Id, Assistant>, base: string, passcode: string): Promise<void>;
+  start(assistants: Map<Id, Assistant>, base: string, allow: (id: Id, code: string) => void): Promise<void>;
   /** What a person does for an assistant that nothing can wake. */
   pickUp(id: Id): Promise<void>;
   stop(): Promise<void>;
@@ -146,19 +159,20 @@ export function createSimulation(): Simulation {
       throw new Error("A simulated testbed calls nobody else.");
     },
 
-    async start(assistants, base, passcode) {
+    async start(assistants, base, allow) {
       await Promise.all([gateway.listen(), hermes.listen()]);
       void serveOpenClaw();
       void serveHermes();
       await assistants.get("openclaw")!.configure({ address: gateway.url, secret: "token" });
       await assistants.get("hermes")!.configure({ address: hermes.url, secret: hermes.key });
-      await assistants.get("grok")!.configure({ address: "https://grok.simulated/hook", secret: webhookKey });
-      for (const [id, callback] of [["dot", "https://chatgpt.com/callback"], ["grok", "https://grok.simulated/callback"], ["duet", "https://claude.ai/api/mcp/auth_callback"], ["muse", "https://muse.simulated/callback"]] as const) {
-        const caller = new Caller(`${base}/${id}`, passcode);
+      for (const [id, callback] of [["dot", "https://chatgpt.com/callback"], ["grok", "http://localhost:8787/callback"], ["duet", "https://claude.ai/api/mcp/auth_callback"], ["muse", "https://muse.simulated/callback"]] as const) {
+        const caller = new Caller(`${base}/${id}`, (code) => allow(id, code));
         await caller.signIn(callback);
         callers.set(id, caller);
+        await caller.setUp();
       }
-      await callers.get("dot")!.rpc("events/subscribe", { name: "inbox.changed", delivery: { mode: "webhook", url: "https://dot.simulated/callback", secret: `whsec_${randomBytes(32).toString("base64")}` } });
+      // The person copies these from the routine that the Bot made.
+      await assistants.get("grok")!.configure({ address: "https://grok.simulated/hook", secret: webhookKey });
       const muse = `${base}/muse/check/${assistants.get("muse")!.checkSecret}`;
       checking = setInterval(async () => {
         const answer = (await fetch(muse).then((response) => response.json(), () => ({}))) as { pending?: boolean };

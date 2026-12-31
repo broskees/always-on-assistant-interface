@@ -30,10 +30,23 @@ The host code is the same for both: `send`, `respond`, `events`, `cancel`,
 | `aai/wake/mcp-events` | ChatGPT Dots | The assistant subscribes at the inbox, and each wake is a signed POST to it |
 | `aai/wake/webhook` | Grok Bot | A POST with a key to the webhook of a routine that the owner made |
 | `aai/wake/check` | Meta Muse (experimental) | The assistant's own background check asks every few seconds whether work waits |
+| `aai/wake/check` with `waiting` | Grok Bot, without copying a key (experimental) | The assistant watches the inbox's tool `list_waiting` every few minutes |
 | No notifier | Claude Duet, or any of them | A person asks the assistant to check its inbox. `describe()` says `manual`. |
 
 No wake says anything about the message. `PICKUP_PROMPT` in `aai/inbox` is the
 instruction to put in a routine, or for a person to paste.
+
+So that nobody has to copy instructions, give `createMcpHandler` a `setup`
+function. The assistant then has a tool `set_up`: the user says "set up my inbox",
+and the assistant subscribes, makes its routine or its check itself. `setupStep`
+writes what the tool answers:
+
+```ts
+const handle = createMcpHandler(inbox.port, {
+  events,
+  setup: async () => setupStep({ wake: "mcp_events", ready: await events.available() }),
+});
+```
 
 ## When the app cannot reach the assistant
 

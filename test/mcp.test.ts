@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { createMcpHandler, openInbox } from "../src/inbox/index.ts";
+import { PICKUP_PROMPT, createMcpHandler, openInbox, setupStep } from "../src/inbox/index.ts";
 import type { InboxConnection, McpHandler } from "../src/inbox/index.ts";
 import { MemoryStore } from "../src/index.ts";
 
@@ -62,6 +62,40 @@ describe("MCP", () => {
     assert.deepEqual([refused.isError, refused.value.code], [true, "tool_not_available"]);
     assert.equal((await call("finish", { claimId, text: "Revenue was 42." })).value.status, "finished");
     assert.equal((await call("claim_next")).value.status, "empty");
+  });
+
+  it("tells the assistant how to finish connecting, when the host wants that", async () => {
+    let ready = false;
+    const withSetup = createMcpHandler(inbox.port, { waiting: async () => ({ items: [{ id: "1" }] }), setup: async () => setupStep({ wake: "mcp_events", ready }) });
+    const rpc = async (method: string, params: object = {}): Promise<any> => {
+      const response = await withSetup(new Request("http://127.0.0.1/mcp", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }), {});
+      return ((await response.json()) as { result: unknown }).result;
+    };
+    assert.equal((await rpc("tools/list")).tools.at(-1).name, "set_up");
+    assert.deepEqual((await rpc("tools/call", { name: "list_waiting" })).structuredContent, { items: [{ id: "1" }] });
+    assert.match((await rpc("initialize")).instructions, /set_up/);
+    const first = (await rpc("tools/call", { name: "set_up" })).structuredContent;
+    assert.equal(first.status, "incomplete");
+    assert.match(first.instructions, /inbox\.changed/);
+    ready = true;
+    assert.equal((await rpc("tools/call", { name: "set_up" })).structuredContent.status, "ready");
+  });
+
+  it("has a setup step for every way of waking", () => {
+    const checkUrl = "https://app.example/check/secret";
+    for (const wake of ["mcp_events", "webhook", "check"] as const) {
+      const step = setupStep({ wake, ready: false, checkUrl });
+      assert.equal(step.status, "incomplete");
+      assert.ok(step.instructions.includes(PICKUP_PROMPT));
+      assert.equal(step.instructions.includes(checkUrl), wake === "check");
+      assert.equal(setupStep({ wake, ready: true }).status, "ready");
+    }
+    // Without an address it watches the tool, and first takes what waits.
+    const watch = setupStep({ wake: "check", ready: false, requestWaiting: true }).instructions;
+    assert.match(watch, /^First: A request is waiting now.*list_waiting/);
+    // Nothing can start it, so it takes what waits while the user is there.
+    assert.equal(setupStep({ wake: "manual", ready: false }).instructions.includes(PICKUP_PROMPT), false);
+    assert.ok(setupStep({ wake: "manual", ready: false, requestWaiting: true }).instructions.includes(PICKUP_PROMPT));
   });
 
   it("answers bad input with an error the assistant can act on", async () => {

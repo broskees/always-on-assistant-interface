@@ -82,6 +82,19 @@ describe("the check wake", () => {
     await inbox.port.finish({}, { claimId: claim.claimId, text: "Done" });
     assert.deepEqual(await notifier.check(inbox), { pending: true });
 
+    // For one that watches a list: the item stays the same until other work waits.
+    const { items } = await notifier.waiting(inbox);
+    assert.equal(items.length, 1);
+    assert.deepEqual(await notifier.waiting(inbox), { items });
+    const second = await inbox.port.claimNext({});
+    assert.ok(second.status === "claimed");
+    assert.deepEqual(await notifier.waiting(inbox), { items: [] });
+    await inbox.port.finish({}, { claimId: second.claimId, text: "Done" });
+    await inbox.send(message(3));
+    await inbox.notifyPending();
+    const [third] = (await notifier.waiting(inbox)).items;
+    assert.ok(third !== undefined && third.id !== items[0]!.id);
+
     now += 91_000;
     assert.equal((await inbox.describe()).pickup.available, false);
     // A new process, after the checks resumed.
