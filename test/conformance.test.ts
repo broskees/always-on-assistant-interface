@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { openHermes } from "../src/adapters/hermes/index.ts";
 import { openOpenClaw } from "../src/adapters/openclaw/index.ts";
 import { scenarios } from "../src/conformance/index.ts";
 import type { Rig } from "../src/conformance/index.ts";
@@ -10,6 +11,7 @@ import type { InboxConnection } from "../src/inbox/index.ts";
 import { MemoryStore } from "../src/index.ts";
 import { SqliteStore } from "../src/node/index.ts";
 import { FakeGateway } from "./fake-gateway.ts";
+import { FakeHermes } from "./fake-hermes.ts";
 import { flaky, linkUp, mailbox } from "./util.ts";
 import { serveConnection } from "../src/link/client.ts";
 import type { LinkClient } from "../src/link/client.ts";
@@ -79,6 +81,30 @@ async function openClawRig(): Promise<Rig> {
   };
 }
 
+async function hermesRig(): Promise<Rig> {
+  const hermes = await new FakeHermes().listen();
+  const store = new MemoryStore();
+  const received: string[] = [];
+  const open = [] as Awaited<ReturnType<typeof openHermes>>[];
+  return {
+    async open() {
+      const connection = await openHermes({ connectionId, store, url: hermes.url, key: hermes.key, pollMs: 50 });
+      open.push(connection);
+      return connection;
+    },
+    async take() {
+      const run = await hermes.nextRun();
+      received.push(run.input);
+      return { text: run.input, answer: async (text) => hermes.end(run, "completed", text) };
+    },
+    received: () => received,
+    async dispose() {
+      await Promise.all(open.map((connection) => connection.close()));
+      await hermes.stop();
+    },
+  };
+}
+
 /**
  * The same adapter, used through a link that keeps dropping. Reopening restarts
  * the app only: the client beside the assistant goes on.
@@ -109,8 +135,10 @@ const adapters: { [name: string]: () => Rig | Promise<Rig> } = {
   "inbox in memory": () => inboxRig(false),
   "inbox in SQLite": () => inboxRig(true),
   openclaw: openClawRig,
+  hermes: hermesRig,
   "inbox over a failing link": () => linkedRig(inboxRig(false)),
   "openclaw over a failing link": async () => linkedRig(await openClawRig()),
+  "hermes over a failing link": async () => linkedRig(await hermesRig()),
 };
 
 for (const [name, setup] of Object.entries(adapters)) {

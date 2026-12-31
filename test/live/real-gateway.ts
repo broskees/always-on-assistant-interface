@@ -13,24 +13,35 @@ import * as path from "node:path";
 
 export const TOKEN = "aai-live-test-token";
 
+/** What a stub model sees of a request: the last message's role, and whether it may use tools. */
+export interface StubRequest {
+  lastRole: string | undefined;
+  hasTools: boolean;
+}
+
 /** Answers each prompt with `reply(prompt)`, which may take its time. */
-export async function startStubModel(reply: (prompt: string) => Promise<string>) {
+export async function startStubModel(reply: (prompt: string, request: StubRequest) => Promise<string | { tool: string; args: object }>) {
   const server = http.createServer((request, response) => {
     let body = "";
     request.on("data", (chunk) => (body += chunk));
     request.on("end", async () => {
-      const { messages = [] } = JSON.parse(body || "{}");
+      const { messages = [], tools = [] } = JSON.parse(body || "{}");
       const last = messages.filter((message: { role: string }) => message.role === "user").at(-1)?.content;
       const prompt = typeof last === "string" ? last : (last ?? []).map((part: { text?: string }) => part.text ?? "").join("");
       const send = (delta: object, finish: string | null = null) =>
         response.write(`data: ${JSON.stringify({ id: "stub", object: "chat.completion.chunk", created: 1, model: "stub", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
       response.writeHead(200, { "content-type": "text/event-stream" });
       send({ role: "assistant", content: "" });
-      const text = await reply(prompt);
+      const text = await reply(prompt, { lastRole: messages.at(-1)?.role, hasTools: tools.length > 0 });
       if (response.destroyed) return;
-      send({ content: text.slice(0, 5) });
-      send({ content: text.slice(5) });
-      send({}, "stop");
+      if (typeof text === "string") {
+        send({ content: text.slice(0, 5) });
+        send({ content: text.slice(5) });
+        send({}, "stop");
+      } else {
+        send({ tool_calls: [{ index: 0, id: `call_${messages.length}`, type: "function", function: { name: text.tool, arguments: JSON.stringify(text.args) } }] });
+        send({}, "tool_calls");
+      }
       response.end("data: [DONE]\n\n");
     });
   });
@@ -84,7 +95,7 @@ export async function startRealGateway(modelPort: number) {
   };
 }
 
-async function freePort(): Promise<number> {
+export async function freePort(): Promise<number> {
   const server = net.createServer();
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
@@ -92,7 +103,7 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-function canConnect(port: number): Promise<boolean> {
+export function canConnect(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = net.connect(port, "127.0.0.1");
     socket.once("connect", () => (socket.destroy(), resolve(true)));

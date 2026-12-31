@@ -10,12 +10,12 @@
 import { aaiError } from "../../aai-error.ts";
 import type { ConnectionInfo } from "../../generated/connection.ts";
 import type { OutboundMessage, StopReceipt } from "../../generated/turn.ts";
+import { sha256Hex } from "../../hash.ts";
 import { Journal, isFinal, parseMessage } from "../../journal.ts";
 import type { TurnRecord } from "../../journal.ts";
 import { systemClock } from "../../runtime.ts";
 import type { AssistantConnection, Clock, Store } from "../../runtime.ts";
 import type { DeviceIdentity } from "./device.ts";
-import { sha256Hex } from "./device.ts";
 import { GatewayClient, GatewayError, record } from "./gateway-client.ts";
 
 export interface OpenClawOptions {

@@ -32,7 +32,16 @@ export interface TurnRecord {
   wake?: "accepted" | "rejected" | "uncertain";
   finalText?: string;
   /** What a direct adapter needs to find the turn at the provider again. */
-  native?: { sessionKey: string; runId: string; submitted: boolean };
+  native?: {
+    sessionKey: string;
+    /** Empty while the provider has yet to name the run. */
+    runId: string;
+    /** True from just before the first attempt to send it. */
+    submitted: boolean;
+    submittedAt?: number;
+    /** A stop was asked for, but not confirmed when this was stored. */
+    stopping?: boolean;
+  };
 }
 
 export interface RequestRecord {

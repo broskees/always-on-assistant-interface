@@ -14,6 +14,7 @@
 // and repeats what was not answered.
 
 import * as fs from "node:fs";
+import { openHermes } from "../adapters/hermes/index.ts";
 import { createDeviceIdentity, openOpenClaw } from "../adapters/openclaw/index.ts";
 import type { DeviceIdentity } from "../adapters/openclaw/index.ts";
 import { serveConnection } from "../link/client.ts";
@@ -21,14 +22,18 @@ import type { AssistantConnection } from "../runtime.ts";
 import { SqliteStore } from "./sqlite-store.ts";
 
 interface ClientConfig {
-  adapter: "openclaw";
+  adapter: "openclaw" | "hermes";
   connectionId: string;
   /** A SQLite file for this connection alone. It holds messages and the device key, so only its owner may read it. */
   store: string;
   url: string;
+  /** For `hermes`, the token is its API server key. */
   auth: { token?: string; password?: string };
+  /** For `openclaw` only. */
   agentId?: string;
 }
+
+const ADAPTERS = { openclaw: { schemes: ["ws:", "wss:"] }, hermes: { schemes: ["http:", "https:"] } };
 
 /** Runs until stdin ends or the process is told to stop. */
 async function run(): Promise<void> {
@@ -39,7 +44,10 @@ async function run(): Promise<void> {
   fs.closeSync(fs.openSync(config.store, "a", 0o600));
   const store = new SqliteStore(config.store);
   const { connectionId, url, auth, agentId } = config;
-  const connection: AssistantConnection = await openOpenClaw({ connectionId, store, url, auth, device: await deviceOf(store, connectionId), ...(agentId === undefined ? {} : { agentId }) });
+  const connection: AssistantConnection =
+    config.adapter === "hermes"
+      ? await openHermes({ connectionId, store, url, key: auth.token! })
+      : await openOpenClaw({ connectionId, store, url, auth, device: await deviceOf(store, connectionId), ...(agentId === undefined ? {} : { agentId }) });
   const client = serveConnection(connection);
   const link = client.attach((frame) => void process.stdout.write(`${frame}\n`));
 
@@ -93,10 +101,11 @@ function parseConfig(line: string): ClientConfig {
   }
   const text = (field: unknown): boolean => typeof field === "string" && field !== "";
   if (value === null || typeof value !== "object") throw new Error("The configuration must be an object.");
-  if (value.adapter !== "openclaw") throw new Error('The configuration needs a known "adapter": openclaw.');
+  if (typeof value.adapter !== "string" || !Object.hasOwn(ADAPTERS, value.adapter)) throw new Error(`The configuration needs a known "adapter": ${Object.keys(ADAPTERS).join(" or ")}.`);
   for (const name of ["connectionId", "store", "url"] as const) if (!text(value[name])) throw new Error(`The configuration needs "${name}".`);
-  if (!URL.canParse(value.url!) || !/^wss?:$/.test(new URL(value.url!).protocol)) throw new Error('"url" must be a ws: or wss: address.');
-  if (!text(value.auth?.token) && !text(value.auth?.password)) throw new Error('The configuration needs "auth" with a token or a password.');
+  const { schemes } = ADAPTERS[value.adapter];
+  if (!URL.canParse(value.url!) || !schemes.includes(new URL(value.url!).protocol)) throw new Error(`"url" must be a ${schemes.join(" or ")} address.`);
+  if (!text(value.auth?.token) && (value.adapter === "hermes" || !text(value.auth?.password))) throw new Error('The configuration needs "auth" with a token or, for openclaw, a password.');
   if (value.agentId !== undefined && !text(value.agentId)) throw new Error('"agentId" must be text.');
   return value as ClientConfig;
 }
