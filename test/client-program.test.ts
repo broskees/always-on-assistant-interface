@@ -122,7 +122,9 @@ describe("the client program", { concurrency: true }, () => {
     await before.close();
     await after.close();
     second.kill("SIGTERM");
-    if (process.platform !== "win32") assert.deepEqual(await once(second, "exit"), [0, null]);
+    const exit = await once(second, "exit");
+    // Windows has no signals to handle: it just ends the program.
+    if (process.platform !== "win32") assert.deepEqual(exit, [0, null]);
   });
 
   it("takes a text with every line separator, in pieces", { timeout: 30_000 }, async (t) => {
