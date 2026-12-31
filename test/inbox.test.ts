@@ -280,3 +280,20 @@ describe("waking", { concurrency: true }, () => {
     await broken.close();
   });
 });
+
+it("a reader hears of every change at once, not at its next look", { timeout: 5000 }, async () => {
+  const { open } = setup({ pollMs: 60_000 });
+  const inbox = await open();
+  await inbox.send(message(1));
+  // Reading before each of the next changes happens.
+  const reading = collect(inbox, (event) => event.type === "turn.updated" && event.state === "completed");
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
+  await pause();
+  const { claimId } = await claim(inbox);
+  await pause();
+  await inbox.port.reportProgress({}, { claimId, text: "Halfway" });
+  await pause();
+  await inbox.port.finish({}, { claimId, text: "Done" });
+  await reading;
+  await inbox.close();
+});

@@ -22,6 +22,9 @@ The adapter depends on these, and some are not in OpenClaw's docs:
 - After a normal restart the Gateway marks the interrupted run `aborted` and
   continues the work under a new run id. The adapter finds the reply by its place
   in the session's history.
+- If that restart comes just after the work began, the Gateway first sends an
+  `aborted` event for the run, the same as for a stop, and then continues it all
+  the same. So only a stop from the host makes a turn `cancelled`.
 - After a crash (SIGKILL) the work was not continued within our test, although
   the docs say it can be. The turn becomes `uncertain`; if a reply comes later
   and no newer turn was sent, it completes the turn.

@@ -1,6 +1,8 @@
 // The device identity OpenClaw's Gateway pairs with: an Ed25519 key that signs
 // each connection's challenge (OpenClaw docs, "Gateway protocol auth").
 
+import { sha256Hex } from "../../hash.ts";
+
 /** An Ed25519 private key in JWK form. */
 export interface PrivateKeyJwk {
   kty?: string;
@@ -51,11 +53,6 @@ export async function signDevice({ privateKey }: DeviceIdentity, claims: DeviceC
   const key = await crypto.subtle.importKey("jwk", privateKey, "Ed25519", false, ["sign"]);
   const signature = await crypto.subtle.sign("Ed25519", key, new TextEncoder().encode(payload));
   return { id, publicKey, signature: toBase64Url(new Uint8Array(signature)), signedAt, nonce };
-}
-
-export async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function toBase64Url(bytes: Uint8Array): string {

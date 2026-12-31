@@ -15,6 +15,7 @@ import type { AssistantEvent } from "../src/index.ts";
 import { createRemoteConnection } from "../src/link/server.ts";
 import type { Link } from "../src/link/server.ts";
 import { FakeGateway } from "./fake-gateway.ts";
+import { FakeHermes } from "./fake-hermes.ts";
 import { collect, flaky } from "./util.ts";
 import type { Breaks } from "./util.ts";
 
@@ -83,6 +84,21 @@ describe("the client program", { concurrency: true }, () => {
     assert.deepEqual(await once(child, "exit"), [0, null]);
   });
 
+  it("serves a Hermes too", { timeout: 30_000 }, async (t) => {
+    const { config } = await setup(t);
+    const hermes = await new FakeHermes().listen();
+    t.after(() => hermes.stop());
+    const child = start(t, { ...config, adapter: "hermes", url: hermes.url, auth: { token: hermes.key } });
+    const remote = createRemoteConnection();
+    relay(child, remote);
+    await remote.send(message(1));
+    hermes.end(await hermes.nextRun(), "completed", "Answer 1");
+    const events = await collect(remote, completed("turn-1"));
+    assert.ok(events.some((event) => event.type === "message.final" && event.text === "Answer 1"));
+    child.stdin!.end();
+    assert.deepEqual(await once(child, "exit"), [0, null]);
+  });
+
   it("keeps its messages and its device key over a restart, readable by the owner only", { timeout: 30_000 }, async (t) => {
     const { gateway, config } = await setup(t);
     const first = start(t, config);
@@ -106,7 +122,9 @@ describe("the client program", { concurrency: true }, () => {
     await before.close();
     await after.close();
     second.kill("SIGTERM");
-    if (process.platform !== "win32") assert.deepEqual(await once(second, "exit"), [0, null]);
+    const exit = await once(second, "exit");
+    // Windows has no signals to handle: it just ends the program.
+    if (process.platform !== "win32") assert.deepEqual(exit, [0, null]);
   });
 
   it("takes a text with every line separator, in pieces", { timeout: 30_000 }, async (t) => {
@@ -132,6 +150,8 @@ describe("the client program", { concurrency: true }, () => {
       [{ ...good, store: "" }, /"store"/],
       [{ ...good, url: `https://${SECRET}` }, /ws: or wss:/],
       [{ ...good, auth: {} }, /"auth"/],
+      [{ ...good, adapter: "hermes" }, /http: or https:/],
+      [{ ...good, adapter: "hermes", url: "http://127.0.0.1:1", auth: { password: SECRET } }, /"auth"/],
       [{ ...good, store: path.join(os.tmpdir(), "aai-no-such-folder", "x.db") }, /ENOENT/],
     ];
     await Promise.all(

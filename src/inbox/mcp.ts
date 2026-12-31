@@ -17,6 +17,14 @@ const INSTRUCTIONS = [
   "After finish, call claim_next again until it returns empty.",
 ].join(" ");
 
+/**
+ * What to tell an assistant so that it does the waiting work: as the instruction
+ * of its routine, or pasted by a person when nothing can wake it. It holds
+ * nothing about the request, which stays in the inbox until it is claimed.
+ */
+export const PICKUP_PROMPT =
+  "Check my connected inbox: call claim_next. If it returns a request, do what the request asks and give the full answer with finish, then call claim_next again until it returns empty. If it is empty or busy at first, stop without a message.";
+
 /** MCP Events methods. `createMcpEvents` in `aai/wake/mcp-events` implements them. */
 export interface McpEvents {
   list(caller: AssistantCaller): Promise<object>;

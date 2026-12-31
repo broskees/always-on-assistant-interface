@@ -8,6 +8,7 @@ import { McpRpcError } from "../inbox/mcp.ts";
 import type { McpEvents } from "../inbox/mcp.ts";
 import { systemClock } from "../runtime.ts";
 import type { Clock, Notifier, Store, StoreTransaction } from "../runtime.ts";
+import { deliver } from "./deliver.ts";
 
 /**
  * POSTs to a URL that the assistant chose. It must accept HTTPS only, refuse
@@ -108,21 +109,12 @@ export function createMcpEvents(options: McpEventsOptions): McpEventsNotifier {
   };
 
   /** Sends one wake, trying again after failures that may pass. */
-  const deliver = async (subscription: Subscription): Promise<{ status: "accepted" | "rejected" | "uncertain"; detail?: string }> => {
+  const wake = async (subscription: Subscription): Promise<{ status: "accepted" | "rejected" | "uncertain"; detail?: string }> => {
     const eventId = `evt_${crypto.randomUUID()}`;
     const event = { eventId, name: EVENT, timestamp: new Date(clock.now()).toISOString(), data: { pending: true }, cursor: null };
-    let outcome: { status: "rejected" | "uncertain"; detail: string } = { status: "uncertain", detail: "The callback did not answer." };
-    for (const delay of [0, ...(options.retryDelaysMs ?? [1000, 4000])]) {
-      if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
-      const response = await send(subscription, eventId, event).catch(() => undefined);
-      if (response === undefined) continue;
-      const { status } = response;
-      if (status >= 200 && status < 300) return { status: "accepted" };
-      outcome = { status: "rejected", detail: `The callback answered ${status}.` };
-      if (status === 410) await transaction((tx) => tx.delete(PREFIX + subscription.id));
-      if (status < 500 && status !== 408 && status !== 429) break;
-    }
-    return outcome;
+    const { status, detail, code } = await deliver("The callback", () => send(subscription, eventId, event), options.retryDelaysMs);
+    if (code === 410) await transaction((tx) => tx.delete(PREFIX + subscription.id));
+    return { status, ...(detail === undefined ? {} : { detail }) };
   };
 
   /** Checks a subscribe or unsubscribe request and names the subscription it is about. */
@@ -157,7 +149,7 @@ export function createMcpEvents(options: McpEventsOptions): McpEventsNotifier {
     async notify({ routeId }) {
       const targets = (await active()).filter((subscription) => subscription.routeId === routeId);
       if (targets.length === 0) return { status: "rejected", detail: "No active subscription. Ask the assistant to subscribe again." };
-      const outcomes = await Promise.all(targets.map(deliver));
+      const outcomes = await Promise.all(targets.map(wake));
       return outcomes.find(({ status }) => status === "accepted") ?? outcomes.find(({ status }) => status === "uncertain") ?? outcomes[0]!;
     },
 

@@ -43,10 +43,25 @@
       "types": "./dist/wake/mcp-events.d.ts",
       "default": "./dist/wake/mcp-events.js"
     },
+    "./wake/check": {
+      "development": "./src/wake/check.ts",
+      "types": "./dist/wake/check.d.ts",
+      "default": "./dist/wake/check.js"
+    },
+    "./wake/webhook": {
+      "development": "./src/wake/webhook.ts",
+      "types": "./dist/wake/webhook.d.ts",
+      "default": "./dist/wake/webhook.js"
+    },
     "./adapters/openclaw": {
       "development": "./src/adapters/openclaw/index.ts",
       "types": "./dist/adapters/openclaw/index.d.ts",
       "default": "./dist/adapters/openclaw/index.js"
+    },
+    "./adapters/hermes": {
+      "development": "./src/adapters/hermes/index.ts",
+      "types": "./dist/adapters/hermes/index.d.ts",
+      "default": "./dist/adapters/hermes/index.js"
     },
     "./node": {
       "development": "./src/node/index.ts",
@@ -68,6 +83,8 @@
     "check:rules": "node scripts/check-rules.ts",
     "test": "node --test \"test/**/*.test.ts\"",
     "test:openclaw": "node --test test/live/openclaw.live.ts",
+    "test:hermes": "node --test test/live/hermes.live.ts",
+    "testbed": "node --conditions=development examples/testbed/server.ts",
     "gate": "node --run codegen:check && node --run build && node --run typecheck && node --run check:rules && node --run test && node --run test:python && node examples/inbox.ts",
     "build:binary": "bun scripts/build-binary.ts",
     "test:python": "python3 -W error -m unittest discover -s clients/python/tests -t clients/python"
