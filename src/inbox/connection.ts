@@ -91,6 +91,8 @@ export interface InboxConnection extends AssistantConnection {
   bindThread(threadId: string, routeId: string): Promise<void>;
   /** Wakes the assistant again for work whose last wake did not get through. */
   notifyPending(): Promise<void>;
+  /** Whether the assistant could claim something now, on one route if it has routes. */
+  hasWork(routeId?: string): Promise<boolean>;
 }
 
 interface ToolCallRecord {
@@ -260,6 +262,16 @@ class Inbox implements InboxConnection, InboxPort {
       }
     });
     await this.#notify();
+  }
+
+  hasWork(routeId?: string): Promise<boolean> {
+    return this.#journal.write(async (tx) => {
+      if (tx.meta.revoked === true) return false;
+      await this.#expire(tx);
+      const mine: TurnRecord[] = [];
+      for (const turn of await tx.openTurns()) if ((await this.#routeOf(tx, turn)) === routeId) mine.push(turn);
+      return !mine.some(({ state }) => HOLDS_SLOT.has(state)) && mine.some(({ state }) => state === "queued");
+    });
   }
 
   #notifyInBackground(): void {
